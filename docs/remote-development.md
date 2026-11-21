@@ -2,6 +2,37 @@
 
 **Workstation:** edit the code, use Git, and open the browser. **Docker host:** build the image, run Compose, and store `.env` and the database volume. Your workstation needs an SSH client for this workflow, not Docker or the .NET SDK. If Docker is local, use the [README quick start](../README.md#quick-start) instead.
 
+## Scripts
+
+Two scripts remove the repeated typing. Both read `.paylink.env` at the repository root, so configure it **once**:
+
+```powershell
+Copy-Item .paylink.env.example .paylink.env    # Windows
+```
+
+```sh
+cp .paylink.env.example .paylink.env           # macOS / Linux
+```
+
+Set `PAYLINK_SSH_HOST` (an SSH alias or `user@host`), `PAYLINK_SSH_KEY`, and `PAYLINK_COMPOSE_PROJECT`. Keep the project name stable — it owns the database volume. `.paylink.env` is gitignored.
+
+| Task | Command |
+|---|---|
+| Deploy the current commit | `scripts/deploy.ps1` (Windows) or `scripts/deploy.sh` (macOS/Linux) |
+| Commit already pushed, deploy anyway | same command; a push alone never updates the host |
+| Also delete older release directories | `scripts/deploy.ps1 -Prune` |
+| Open the browser tunnel | `scripts/tunnel.ps1`, then open `http://127.0.0.1:8080/health` |
+| Check or close the tunnel | `scripts/tunnel.ps1 -Status`, `scripts/tunnel.ps1 -Stop` |
+
+`deploy` refuses to run with uncommitted changes, because `git archive` sends committed files only; `-Force` (`--force` for the shell script) deploys HEAD anyway. It then:
+
+1. packages HEAD and copies it to a fresh `~/paylink-<rev>.XXXXXX` directory on the host;
+2. reuses the live deployment's `.env`, or generates one on a first run;
+3. runs `sudo docker compose -p <project> up --build -d` through `ssh -t`, so the `sudo` password prompt appears in your terminal;
+4. checks `/health/live`, `/health/ready`, `/api/system/info` and `/openapi/v1.json`, and exits non-zero if any check fails.
+
+Use `-NoVerify` (`--no-verify`) to skip step 4. Add `-Push` to push `HEAD` first. The scripts never store your `sudo` password.
+
 ## Resume the existing Windows → VM setup
 
 For the previously verified deployment only, the SSH alias is `birdbox`, the key is `paylink_vm`, and the Compose project is `paylink-smoke`. **Do not create another folder or regenerate `.env` to resume this deployment.**
@@ -85,7 +116,9 @@ Add `-i` and the key path if required. Open `http://127.0.0.1:8080/health` local
 
 Windows holds the source; the VM holds the containers, the image and the database volume. A redeploy sends the new revision to the VM and rebuilds the image there. **Commit first:** `git archive` sends committed files only, so uncommitted edits never reach the VM. A GitHub push runs CI but does **not** update the VM.
 
-### Your verified setup (`birdbox`, project `paylink-smoke`)
+**Fastest path:** [configure `.paylink.env` once](#scripts), then run `scripts/deploy.ps1`. The manual steps below are the equivalent, and show what the script does.
+
+### Manual steps for the verified setup (`birdbox`, project `paylink-smoke`)
 
 **1. From Windows PowerShell in the repository root**, stage the new revision in a fresh VM directory and carry over the existing `.env`:
 

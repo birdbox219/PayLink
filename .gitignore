@@ -12,10 +12,12 @@ dist/
 TestResults/
 coverage/
 
-# Local configuration; keep the documented template trackable
+# Local configuration; keep the documented templates trackable
 .env
 .env.*
+.paylink.env
 !.env.example
+!.paylink.env.example
 
 # Local agent tooling
 .agents/

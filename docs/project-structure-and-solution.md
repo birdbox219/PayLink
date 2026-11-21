@@ -12,9 +12,11 @@ PayLink/
 ├── .config/dotnet-tools.json          # Pinned EF Core CLI for migrations
 ├── .github/workflows/ci-cd.yml
 ├── .env.example                       # Variable names and non-secret local defaults
+├── .paylink.env.example               # Remote-host deploy settings template for scripts/
 ├── .dockerignore
 ├── Dockerfile                         # Multi-stage API build
 ├── compose.yaml
+├── scripts/                           # deploy.ps1, deploy.sh and tunnel.ps1 helpers
 ├── README.md                          # Quick start, health, Swagger and rollback
 ├── src/
 │   ├── PayLink.Domain/                # SharedKernel/Money and business modules
