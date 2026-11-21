@@ -81,9 +81,51 @@ ssh -N -L 8080:127.0.0.1:8080 YOUR_USER@YOUR_HOST
 
 Add `-i` and the key path if required. Open `http://127.0.0.1:8080/health` locally. If local port 8080 is busy, use `-L 18080:127.0.0.1:8080` and browse to port 18080. If it fails, test the URL **on the host first**: a remote 503 points to database readiness; a successful remote response but failed local response points to the tunnel or local port. See the [operations commands](../README.md#day-to-day-commands) for logs and restart instructions.
 
-### Updating the deployment
+## Redeploy after editing on Windows
 
-In a Git checkout, pull the reviewed revision before rebuilding. For an archive deployment, unpack the new archive in a fresh directory to avoid retaining deleted files, and securely reuse the existing host `.env` and the **same Compose project name** if this is an update to the same stack. Then run `docker compose up --build -d` for that project and repeat the endpoint checks. A GitHub push runs CI; it does not update the VM.
+Windows holds the source; the VM holds the containers, the image and the database volume. A redeploy sends the new revision to the VM and rebuilds the image there. **Commit first:** `git archive` sends committed files only, so uncommitted edits never reach the VM. A GitHub push runs CI but does **not** update the VM.
+
+### Your verified setup (`birdbox`, project `paylink-smoke`)
+
+**1. From Windows PowerShell in the repository root**, stage the new revision in a fresh VM directory and carry over the existing `.env`:
+
+```powershell
+$rev = git rev-parse --short HEAD
+$key = "$HOME/.ssh/paylink_vm"
+$old = 'paylink-2b9f00b.9bePfI'                     # current deployment directory on the VM
+ssh -i $key birdbox 'echo reachable'                # stop here if this times out
+$bundle = Join-Path $env:TEMP "paylink-$rev.tar.gz"
+git archive --format=tar.gz -o $bundle HEAD
+$dir = (ssh -i $key birdbox "mktemp -d `$HOME/paylink-$rev.XXXXXX").Trim()
+if (-not $dir) { throw 'SSH to the VM failed; check the key, host and network.' }
+scp -i $key $bundle "birdbox:$dir/source.tar.gz"
+ssh -i $key birdbox "cd $dir && tar -xzf source.tar.gz && rm source.tar.gz && cp ~/$old/.env . && chmod 600 .env && docker compose -p paylink-smoke config --quiet && echo $dir"
+```
+
+The last line prints the new directory. No `sudo` is needed for this step.
+
+**2. In the VM terminal**, rebuild and restart the stack. `sudo` asks for your password there:
+
+```sh
+cd NEW_DIRECTORY_PRINTED_ABOVE
+sudo docker compose -p paylink-smoke up --build -d
+sudo docker compose -p paylink-smoke ps
+curl -fsS http://127.0.0.1:8080/health
+```
+
+**3. Verify from Windows** through the tunnel from [step 3 above](#resume-the-existing-windows--vm-setup), then delete the previous directory once the new one is confirmed: `rm -rf ~/paylink-2b9f00b.9bePfI`. For the next redeploy, set `$old` to the directory that is now live.
+
+### Why the project name matters
+
+`-p paylink-smoke` selects the existing stack and therefore the existing volume `paylink-smoke_pgdata`. Without it, Compose uses `name: paylink` from `compose.yaml` and creates a **new, empty** volume — the API starts, but every table and row is missing, which looks like data loss. Keep the same `-p` name, the same `.env` and the same volume for the whole life of a deployment.
+
+The database applies `infra/postgres/01-api-role.sql` only when it initializes an **empty** volume, so a redeploy reuses the existing database logins. Do not regenerate `.env` to force a password change; that requires an explicit database change instead. A docs-only commit needs no redeploy.
+
+### Rollback and generic hosts
+
+The previous directory stays intact, so rolling back means running `sudo docker compose -p paylink-smoke up --build -d` there again. Once a release adds database migrations, roll the code back only together with a compatible schema.
+
+For any other host, the shape is the same: commit, `git archive`, copy to a **fresh** directory, reuse that deployment's `.env`, then `docker compose -p NAME up --build -d` from the new directory and repeat the endpoint checks. Unpacking into a fresh directory avoids keeping files you deleted. In a Git checkout on the host, pull the reviewed revision and rebuild in place instead.
 
 ## Verification record
 

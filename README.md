@@ -42,6 +42,8 @@ Run these in the directory containing `compose.yaml` and the original `.env`. If
 
 The database creates its logins on first initialization of the named volume. Keep the original `.env`: editing it later does not rotate credentials already stored in PostgreSQL.
 
+Editing on Windows with Docker on a VM or server? [Redeploy after editing](docs/remote-development.md#redeploy-after-editing-on-windows) sends the new commit and rebuilds in place without losing the database volume.
+
 [GitHub Actions](.github/workflows/ci-cd.yml) runs on pushes and pull requests using hosted Linux runners. `build-lint-test` verifies formatting, builds the .NET 10 solution and runs its domain tests with coverage. `docker-verify` builds the API image, starts PostgreSQL and checks readiness, system info and OpenAPI. Neither job depends on a developer VM or deploys to one.
 
 The [solution guide](docs/project-structure-and-solution.md) describes the target architecture; see the [remaining Phase 1 tasks](tasks/phase-1-remaining.md) for outstanding work.
