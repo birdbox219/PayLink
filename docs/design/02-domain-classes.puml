@@ -1,0 +1,138 @@
+@startuml
+title PayLink | Domain model and application ports
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+
+package "Accounts & Wallet" {
+  class User {
+    role
+    kycLevel
+  }
+  class Wallet {
+    /available : Money
+    /held : Money
+    reserve(total)
+    capture(snapshot)
+    release(hold)
+  }
+  class PostingAccount {
+    kind : wallet bucket or system account
+  }
+  class Journal {
+    eventReference
+    assertBalanced()
+  }
+  class LedgerEntry {
+    signedAmount : Money
+  }
+  class Money <<value object>> {
+    amount : decimal
+    currency : EGP
+  }
+  class RefundRequest {
+    reason
+    fundingBasis
+    approve(evidence)
+    decline(reason)
+  }
+  User "1" -- "0..1" Wallet : owns
+  Wallet "0..1" -- "0..2" PostingAccount : Available / Held
+  note left of PostingAccount
+    Each wallet has both buckets.
+    System accounts belong to no wallet.
+  end note
+  Journal "1" *-- "2..*" LedgerEntry
+  PostingAccount "1" -- "0..*" LedgerEntry
+  RefundRequest "0..1" -- "0..1" Journal : compensation
+  LedgerEntry --> Money
+}
+package "Catalog, Fees & Risk" {
+  class Biller
+  class Service {
+    inputSchema
+    inquiryMode
+    active
+  }
+  class FixedBill {
+    invoiceId
+    billingPeriod
+  }
+  interface FeeStrategy {
+    price(principal, ruleVersion) : Money
+  }
+  class RiskChain {
+    check(block, velocity, bounds, dailyExposure)
+  }
+  Biller "1" -- "1..*" Service
+  Service "1" -- "0..*" FixedBill
+}
+package "Payment Processing" {
+  class Quote {
+    payerId, channel, expiresAt
+    principal, fee, total : Money
+    pricingVersion
+  }
+  class Payment {
+    reference, version, businessDate
+    state
+    principal, fee, total, commission : Money
+    apply(evidence)
+  }
+  class Transition {
+    from, to, evidenceRef, occurredAt
+  }
+  class Hold {
+    total : Money
+    status : outstanding / captured / released
+  }
+  class PaymentService <<application>> {
+    authorize(quote, total, key)
+    settle(reference, evidence)
+  }
+  Quote "1" -- "0..*" Payment : attempts
+  Payment "1" *-- "0..*" Transition
+  Payment "1" *-- "0..1" Hold
+  PaymentService ..> RiskChain
+  PaymentService ..> FeeStrategy
+  PaymentService ..> Payment
+  PaymentService ..> Wallet
+}
+Service "1" -- "0..*" Quote
+FixedBill "0..1" -- "0..*" Quote
+Wallet "1" -- "0..*" Payment : funds
+Payment "1" -- "0..1" RefundRequest
+Hold ..> Journal : hold and capture or release
+note right of Quote
+  A rejection need not spend a quote.
+  At most one attempt can reserve it.
+end note
+package "Biller Integration" {
+  interface BillerAdapter {
+    inquire(inputs)
+    pay(principal, reference)
+    status(reference)
+  }
+  class AdapterFactory {
+    forService(code) : BillerAdapter
+  }
+  AdapterFactory ..> BillerAdapter
+  note right of BillerAdapter
+    ElectroCo: REST (v1/v2)
+    AquaCo: SOAP
+    TopUpNet: REST + callback
+    NetCo: batch; no live inquiry/status
+  end note
+}
+PaymentService ..> AdapterFactory
+package "Asynchronous consumers" {
+  class PaymentOutcome <<event>>
+  class NotificationDelivery
+  class ReconciliationRun
+  class Discrepancy
+  ReconciliationRun "0..1" -- "0..*" Discrepancy
+  PaymentOutcome "1" -- "0..*" NotificationDelivery
+}
+Payment ..> PaymentOutcome : via transactional outbox
+ReconciliationRun ..> PaymentService : submit evidence
+@enduml

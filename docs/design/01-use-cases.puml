@@ -1,0 +1,79 @@
+@startuml
+title PayLink | Who can do what
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+actor "Wallet owner" as Payer
+actor Customer
+actor "Shop agent" as Agent
+actor "Walk-in buyer" as Buyer
+actor "Support employee" as Support
+actor Administrator as Admin
+actor "Finance operator\n(scoped Admin)" as Finance
+actor Auditor
+actor Operator
+actor "External biller" as Biller
+actor "Card gateway" as Card
+actor "SMS / push provider" as Messages
+
+Customer --|> Payer
+Agent --|> Payer
+rectangle PayLink {
+  package "Accounts & wallet" {
+    usecase "Register / request verification" as Register
+    usecase "Sign in and manage session" as Login
+    usecase "View balance and ledger" as Balance
+    usecase "Fund wallet or float by card" as Fund
+    usecase "Transfer agent float to\ncustomer wallet for cash" as CashIn
+  }
+  package "Bills & receipts" {
+    usecase "Browse services and\nobtain a priced quote" as Quote
+    usecase "Authorize a direct payment" as Direct
+    usecase "Sell a bill payment\nfrom agent float" as Retail
+    usecase "Reserve the quoted total" as Reserve
+    usecase "Process confirmation,\nrefusal or callback" as Evidence
+    usecase "Track payment / get receipt" as Track
+    usecase "Deliver outcome receipt" as Notify
+    usecase "Dispute a completed sale" as Dispute
+    usecase "Acknowledge cash return" as CashReturn
+  }
+  package "Staff & operations" {
+    usecase "Review KYC / restrict spending" as Restrict
+    usecase "Trace payment / review refund" as Review
+    usecase "Provision agent / maintain\ncatalog, fees and limits" as Configure
+    usecase "Reconcile settlement and\nreport daily totals" as Reconcile
+    usecase "Investigate discrepancies" as Cases
+    usecase "Read masked audit evidence" as Audit
+    usecase "Monitor and recover workers" as Monitor
+  }
+}
+Customer -- Register
+Payer -- Login
+Payer -- Balance
+Payer -- Fund
+Fund -- Card
+Agent -- CashIn
+Payer -- Quote
+Quote -- Biller : live inquiry
+Customer -- Direct
+Agent -- Retail
+Retail -- Buyer : cash and receipt phone
+Direct ..> Reserve : <<include>>
+Retail ..> Reserve : <<include>>
+Evidence -- Biller
+Payer -- Track
+Payer -- Dispute
+Agent -- CashReturn
+Notify -- Messages
+Notify -- Buyer : retail SMS
+Support -- Restrict
+Support -- Review
+Support -- Cases
+Admin -- Configure
+Finance -- Reconcile
+Reconcile -- Biller : settlement file
+Finance -- Cases
+Auditor -- Audit
+Operator -- Monitor
+@enduml

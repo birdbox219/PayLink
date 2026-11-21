@@ -1,0 +1,21 @@
+# Local code index and editor state
+.codegraph/
+.vs/
+*.user
+*.suo
+
+# Build, dependency and verification output
+[Bb]in/
+[Oo]bj/
+node_modules/
+dist/
+TestResults/
+coverage/
+
+# Local configuration; keep the documented template trackable
+.env
+.env.*
+!.env.example
+
+# Local agent tooling
+.agents/

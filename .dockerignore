@@ -1,0 +1,10 @@
+**
+!src/
+!src/PayLink.Api/
+!src/PayLink.Api/**/*.cs
+!src/PayLink.Api/Program.cs
+!src/PayLink.Api/Controllers/
+!src/PayLink.Api/Health/
+!src/PayLink.Api/PayLink.Api.csproj
+**/bin/
+**/obj/

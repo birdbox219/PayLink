@@ -1,0 +1,16 @@
+@baseUrl = http://127.0.0.1:8080
+
+### Service identity
+GET {{baseUrl}}/api/system/info
+
+### Database readiness
+GET {{baseUrl}}/health
+
+### Same readiness under the explicit probe route
+GET {{baseUrl}}/health/ready
+
+### Process liveness, independent of PostgreSQL
+GET {{baseUrl}}/health/live
+
+### OpenAPI document
+GET {{baseUrl}}/openapi/v1.json

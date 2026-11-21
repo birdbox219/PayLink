@@ -1,0 +1,30 @@
+name: paylink
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: paylink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PAYLINK_API_PASSWORD: ${PAYLINK_API_PASSWORD:?Set PAYLINK_API_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/01-api-role.sql:/docker-entrypoint-initdb.d/01-api-role.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "paylink"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  paylink-api:
+    build: .
+    environment:
+      Database__Host: postgres
+      Database__Password: ${PAYLINK_API_PASSWORD:?Set PAYLINK_API_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pgdata:

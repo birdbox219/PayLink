@@ -1,0 +1,42 @@
+@startuml
+title Failed payment | Return a reservation to its original funding wallet
+hide footbox
+autonumber
+participant "Biller adapter /\nReconciliation" as Source
+participant "Payment Processing" as Pay
+database PostgreSQL as DB
+participant "Outbox relay /\nNotifications" as Notify
+participant "SMS / push mocks" as Channel
+
+note over Source,DB
+  Entry: SentToBiller or Unknown, with T still Held.
+  AquaCo example: P = 350.00, F = 2.50, T = 352.50 EGP.
+end note
+Source -> Pay : Outcome evidence (biller, reference, P, currency, result)
+Pay -> Pay : Verify source, correlation and finality
+break Ambiguous transport error or incomplete settlement
+  Pay -> DB : Record uncertainty; enter/remain Unknown as applicable\nRetain hold; schedule status checks or await final file
+end
+Pay -> DB : Lock payment/version and original funding wallet;\ncheck evidence and prior postings
+break Already settled or duplicated
+  Pay -> DB : Matching duplicate: acknowledge without posting\nContradiction: record discrepancy; preserve terminal state
+  Pay --> Source : Evidence handled
+end
+group Atomic refusal and release (one commit)
+  Pay -> DB : Record SentToBiller -> Failed or Unknown -> Failed\nStore definitive refusal or proven non-receipt
+  Pay -> DB : Append unique release journal for original hold\n-352.50 Held; +352.50 Available; release daily exposure
+  Pay -> DB : Record Failed -> Refunded; audit actor, evidence and reason\nEnqueue outcome; COMMIT
+end
+Pay --> Source : Release committed
+Notify -> DB : Claim committed outcome; deduplicate logical deliveries
+loop Per channel: initial send; retry only if failed, at most 3 retries
+  Notify -> Channel : Deliver reference, P/F/T, refusal reason and release status
+  Channel --> Notify : Delivery result
+  Notify -> DB : Record attempt; Delivered / next retry / Undelivered
+end
+note over DB,Channel
+  No fee income or commission was earned. A message failure cannot undo the release.
+  Direct sale: both receipts to payer. Retail: SMS to buyer, push to agent.
+  A dispute after Completed uses a separate RefundRequest and compensating journal.
+end note
+@enduml

@@ -1,0 +1,31 @@
+@startuml
+title Payment lifecycle | Only evidence can settle a hold
+skinparam shadowing false
+[*] --> Initiated
+Initiated --> Rejected : risk check fails or insufficient funds\n/ record reason, no hold
+Initiated --> FundsHeld : checks pass / reserve P + F
+FundsHeld --> SentToBiller : claim dispatch and record attempt\nor seal batch row
+SentToBiller --> Completed : matching success / capture once
+SentToBiller --> Failed : definitive refusal
+SentToBiller --> Unknown : ambiguous result, live timeout\nor overdue callback / batch result
+Unknown --> Completed : later confirmed paid / capture once
+Unknown --> Failed : definitive refusal or proven non-receipt
+Failed --> Refunded : release original hold once
+Rejected --> [*]
+Completed --> [*]
+Refunded --> [*]
+
+note right of Unknown
+  Funds remain Held. Re-query if supported
+  at +1, +5, +15 min; then await evidence.
+  Elapsed time alone never releases money.
+end note
+note right of Failed
+  Record Failed and Refunded in the same
+  transaction as the release journal.
+end note
+note left of Completed
+  Terminal even if a later dispute is approved.
+  RefundRequest owns that separate decision.
+end note
+@enduml
