@@ -11,7 +11,7 @@
 | Member 1 | Requirements & Product | Architecture |
 | Member 2 | Architecture | Quality & DevOps |
 | Member 3 | Quality & DevOps | Requirements & Product |
-| Member 4 | Integration & Security | Integration & Security |
+| Member 4 | Integration | Integration |
 
 ## 1. Problem, scope and stakeholders
 

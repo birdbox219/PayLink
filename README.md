@@ -4,9 +4,9 @@ PayLink currently contains one ASP.NET Core **.NET 10** API (`src/PayLink.Api`) 
 
 ## Quick start
 
-Use a machine with Docker running **Linux containers** and Compose v2. This can be your Windows, macOS or Linux workstation, or a separate Docker host. The first build needs network access to pull images and NuGet packages.
+Use a machine with Docker running **Linux containers** and the `docker compose` command (v2 or newer). This can be your Windows, macOS or Linux workstation. **Docker on a VM or server?** Follow the [SSH runbook](docs/remote-development.md) to copy a revision, run Compose on that host and open the API from your workstation. The first build needs network access to pull images and NuGet packages.
 
-1. Open the repository root **on the machine running Docker**. If that is another machine, clone or sync the project there first (see [remote development](docs/remote-development.md)).
+1. Open the repository root **on the machine running Docker**. For a new checkout, run `git clone https://github.com/birdbox219/PayLink.git` (requires private-repo access), then `cd PayLink`. Check `docker info` and `docker compose version` before building.
 2. On first use, copy `.env.example` to `.env` using your editor or file manager. Set `POSTGRES_PASSWORD` and `PAYLINK_API_PASSWORD` to two different generated passwords. Keep `.env` private and reuse it for subsequent starts.
 3. From the repository root, run:
 
@@ -15,9 +15,32 @@ docker compose config --quiet
 docker compose up --build -d
 ```
 
-Open [readiness](http://127.0.0.1:8080/health) on the Docker host (or through a tunnel). Expect HTTP 200 and `Healthy`: `/health` and `/health/ready` execute `SELECT 1` as `paylink_api`. `/health/live` checks only the API process. [System info](http://127.0.0.1:8080/api/system/info), [OpenAPI JSON](http://127.0.0.1:8080/openapi/v1.json) and [sample requests](PayLink.http) are also available. Only the API is published, on loopback; the database stays inside Compose.
+### Verify startup
 
-Use `docker compose logs paylink-api postgres` for diagnostics and `docker compose stop` to stop while keeping data. The database creates its logins on first initialization of the named volume; editing `.env` later does not rotate existing credentials.
+Run `docker compose ps` and wait for PostgreSQL to be healthy and the API to be running. Open these URLs on the Docker host (or through the SSH tunnel):
+
+| URL | Expected result |
+|---|---|
+| [Liveness](http://127.0.0.1:8080/health/live) | `200 Healthy`: the API process responds, even independently of database readiness. |
+| [Readiness](http://127.0.0.1:8080/health/ready) or [its alias](http://127.0.0.1:8080/health) | `200 Healthy`: the API authenticated to PostgreSQL and executed `SELECT 1`. A failing check returns 503. |
+| [System info](http://127.0.0.1:8080/api/system/info) | JSON with `service: "PayLink API"`, phase and UTC timestamp. |
+| [OpenAPI](http://127.0.0.1:8080/openapi/v1.json) | JSON describing `GET /api/system/info`. Use this route for the current scaffold; `/swagger` UI is planned. |
+
+Only the API is published, on loopback port 8080; the database stays inside Compose. [PayLink.http](PayLink.http) contains requests for all starter routes.
+
+### Day-to-day commands
+
+Run these in the directory containing `compose.yaml` and the original `.env`. If you launched with `-p paylink-smoke`, use `docker compose -p paylink-smoke` instead of `docker compose` in **every** command so you operate on the same containers and database volume.
+
+| Task | Command |
+|---|---|
+| Inspect startup or a 503 response | `docker compose logs --tail=100 paylink-api postgres` |
+| Stop for the day; keep the database volume | `docker compose stop` |
+| Resume the same stopped containers | `docker compose start` |
+| Rebuild after updating source files | `docker compose up --build -d` |
+| Check the database without installing a client | `docker compose exec postgres psql -U postgres -d paylink -c "SELECT current_database();"` |
+
+The database creates its logins on first initialization of the named volume. Keep the original `.env`: editing it later does not rotate credentials already stored in PostgreSQL.
 
 [GitHub Actions](.github/workflows/ci-cd.yml) runs on pushes and pull requests using hosted Linux runners. `build-lint-test` verifies formatting, builds the .NET 10 solution and runs its domain tests with coverage. `docker-verify` builds the API image, starts PostgreSQL and checks readiness, system info and OpenAPI. Neither job depends on a developer VM or deploys to one.
 
