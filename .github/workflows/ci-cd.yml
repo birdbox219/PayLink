@@ -39,8 +39,13 @@ jobs:
           docker compose up --build -d
       - name: Verify database readiness, API and OpenAPI
         run: |
-          curl -fsS --retry 20 --retry-connrefused --retry-delay 2 \
-            http://127.0.0.1:8080/health | grep -Fx Healthy
+          for attempt in {1..30}; do
+            if curl -fsS --max-time 5 http://127.0.0.1:8080/health | grep -Fx Healthy; then
+              break
+            fi
+            if [ "$attempt" = 30 ]; then exit 1; fi
+            sleep 2
+          done
           curl -fsS http://127.0.0.1:8080/api/system/info | jq -e '.service == "PayLink API"'
           curl -fsS http://127.0.0.1:8080/openapi/v1.json | jq -e '.paths["/api/system/info"].get != null'
       - name: Startup diagnostics
