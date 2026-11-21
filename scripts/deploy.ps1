@@ -163,9 +163,24 @@ docker compose -p __PROJECT__ config --quiet
 
     # --- build and start --------------------------------------------------
 
+    $composeCommand = "cd '$newDir' && sudo docker compose -p '$project' up --build -d"
+    $resumeArgs = @('-t')
+    if ($keyPath) { $resumeArgs += @('-i', $keyPath) }
+    $resumeArgs += $sshHost
+    $resume = (@('ssh') + $resumeArgs + "`"$composeCommand`"") -join ' '
+
+    if ([Console]::IsInputRedirected) {
+        Write-Warning 'This shell cannot type the sudo password, so nothing was started. The release is staged and ready.'
+        Write-Host 'Run this in your own terminal, then repeat the deploy or run scripts/tunnel.ps1 -Status:'
+        Write-Host "    $resume" -ForegroundColor Yellow
+        throw "Stopped before starting containers: $resume"
+    }
+
     Write-Step "Building and starting project '$project' (enter the sudo password if asked)"
-    & ssh -t @sshArgs $sshHost "cd '$newDir' && sudo docker compose -p '$project' up --build -d"
-    if ($LASTEXITCODE -ne 0) { throw 'docker compose failed on the Docker host.' }
+    & ssh -t @sshArgs $sshHost $composeCommand
+    if ($LASTEXITCODE -ne 0) {
+        throw "docker compose failed on the Docker host. Retry in your own terminal: $resume"
+    }
 
     # --- verify -----------------------------------------------------------
 

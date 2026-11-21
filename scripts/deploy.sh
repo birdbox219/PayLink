@@ -120,7 +120,13 @@ prepare=${prepare/__PROJECT__/$project}
 ssh "${opts[@]}" "$host" "$prepare"
 
 step "Building and starting project '$project' (enter the sudo password if asked)"
-ssh -t "${opts[@]}" "$host" "cd '$new_dir' && sudo docker compose -p '$project' up --build -d"
+compose_command="cd '$new_dir' && sudo docker compose -p '$project' up --build -d"
+if [ ! -t 0 ]; then
+  printf 'warning: this shell cannot type the sudo password; the release is staged and ready.\n' >&2
+  printf 'Run this in your own terminal:\n    ssh -t %s "%s"\n' "$host" "$compose_command" >&2
+  exit 2
+fi
+ssh -t "${opts[@]}" "$host" "$compose_command"
 
 if [ "$verify" = 1 ]; then
   step 'Checking endpoints on the Docker host'
