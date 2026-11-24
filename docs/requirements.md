@@ -6,12 +6,12 @@
 **Design reference:** [Project structure and solution](project-structure-and-solution.md) maps these requirements to projects, persistence, provider mocks, deployment and release checks.
 **How to use this document:** Sections 2–4 define rules shared by all channels. Section 5 defines what users and operators must be able to do; sections 6–9 define the interfaces and evidence by which the team can accept the system. These are requirements, not measured results.
 
-| Team slot (names and student IDs pending) | Phase 1 lead, due 25 Nov 2026 | Phase 2 lead, due 18 Dec 2026 |
-|---|---|---|
-| Member 1 | Requirements & Product | Architecture |
-| Member 2 | Architecture | Quality & DevOps |
-| Member 3 | Quality & DevOps | Requirements & Product |
-| Member 4 | Integration | Integration |
+| Names | IDs | Phase 1 lead, due 25 Nov 2026 | Phase 2 lead, due 18 Dec 2026 |
+|---|---|---|---|
+| Yehia Ashraf Esmat | 20240665 | Requirements & Product | Architecture |
+| Mahmoud Elsayed Musa | 20240548 | Architecture | Quality & DevOps |
+| Mostafa Mohamed Ahmed | 20240596 | Quality & DevOps | Requirements & Product |
+| Fatma Abdallah Ashour | 20242238 | Requirements & Product | Architecture |
 
 ## 1. Problem, scope and stakeholders
 
