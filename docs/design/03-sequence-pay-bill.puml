@@ -2,6 +2,7 @@
 title Pay a bill | EGP 350.00 electricity bill, direct channel
 hide footbox
 autonumber
+
 actor Customer
 participant "API / Payment\nProcessing" as Pay
 database "PostgreSQL\n(wallet, payment, outbox)" as DB
@@ -10,43 +11,115 @@ participant "ElectroCo\nvia adapter" as Biller
 participant "Outbox relay /\nNotifications" as Notify
 
 == Inquiry: no money moves ==
+
 Customer -> Pay : POST /api/bills/inquire (meter)
 Pay -> Biller : Inquire for fixed bill
-Biller --> Pay : Invoice, period, principal 350.00
-Pay -> DB : Store owner-bound expiring quote and pricing version
-Pay --> Customer : P 350.00 + F 2.50 = T 352.50 EGP
+Biller --> Pay : Invoice, period, principal 350.00 EGP
+Pay -> DB : Store owner-bound quote,\nexpiry and pricing version
+Pay --> Customer : Principal 350.00 + Fee 2.50\nTotal 352.50 EGP
 
 == Authorization: one local transaction ==
-Customer -> Pay : POST /api/payments (quote, 352.50, key K)
-Pay -> Pay : Authenticate and identify funding owner
-Pay -> DB : Claim (actor, operation, K)\nand compare canonical intent hash
-break Existing command
-  Pay --> Customer : Same hash: original status/body; different hash: 409\nNo velocity charge, hold or dispatch
-end
-Pay -> DB : Lock funding wallet; check quote owner, expiry, invoice,\nprice, restrictions, velocity, limits and available funds
-break Authorization denied
-  Pay -> DB : Record applicable rejection and replay response; commit\nNo posting or dispatch
-  Pay --> Customer : Reason (e.g., 422 insufficient funds)
-end
-Pay -> DB : Initiated -> FundsHeld; consume quote, reserve exposure\nJournal: -352.50 Available, +352.50 Held\nStore dispatch work, history, audit and creation response; COMMIT
-Pay --> Customer : 202 FundsHeld; Location: /api/payments/PL-101
 
-== Dispatch: outside the wallet lock ==
-Worker -> DB : Claim work; record stable reference and outbound attempt\nFundsHeld -> SentToBiller; COMMIT
-Worker -> Biller : Pay invoice: PL-101, principal 350.00 EGP
+Customer -> Pay : POST /api/payments\n(quoteId, authorizedTotal 352.50, key K)
+Pay -> Pay : Authenticate and identify funding owner
+Pay -> DB : Atomically claim unique\n(actor, operation, K) key;\ncompare canonical intent hash
+
+alt Existing idempotency key
+  alt Same intent hash
+    DB --> Pay : Original creation response
+    Pay --> Customer : Replay original status/body\nNo new payment, risk checks, hold or dispatch
+  else Different intent hash
+    DB --> Pay : Key conflict
+    Pay --> Customer : 409 Conflict
+  end
+
+else New idempotency key
+
+  Pay -> DB : BEGIN; create Payment in Initiated;\nlock funding wallet and quote
+  Pay -> DB : Validate quote owner, expiry, invoice,\nprincipal, fee and authorized total
+  Pay -> DB : Check restrictions, velocity, bounds,\ndaily exposure and available funds
+
+  alt Authorization rejected
+    Pay -> DB : Initiated -> Rejected;\nstore reason, history, audit and replay response;\nCOMMIT (no ledger posting or dispatch)
+    Pay --> Customer : 422 / 429 with safe reason
+  else Authorization accepted
+    Pay -> DB : Consume quote; reserve daily exposure\nInitiated -> FundsHeld\nJournal: -352.50 Available, +352.50 Held\nPersist dispatch work, history, audit\nand original 202 response; COMMIT
+    Pay --> Customer : 202 FundsHeld\nLocation: /api/payments/PL-101
+  end
+end
+
+== Dispatch: outside the wallet transaction ==
+
+Worker -> DB : Claim durable dispatch work with lease;\nreuse stable reference PL-101;\nrecord outbound attempt
+Worker -> DB : FundsHeld -> SentToBiller;\nCOMMIT
+Worker -> Biller : Pay invoice using PL-101\nPrincipal: 350.00 EGP
+
 alt Matching definitive success
   Biller --> Worker : Paid; external receipt
   Worker -> Pay : Apply success evidence for PL-101
-  Pay -> DB : Lock payment/version and wallet; capture once\n-352.50 Held, +350.00 biller payable, +2.50 fee income\nCompleted + history + audit + outcome event; COMMIT
-  Notify -> DB : Consume committed outcome; deduplicate receipt work
-  Notify ->> Customer : SMS and push receipt (independent delivery)
-else No definitive result at 10 seconds
-  Worker -> Pay : Report uncertain outcome
-  Pay -> DB : SentToBiller -> Unknown; keep hold\nPersist checks at +1, +5, +15 min; COMMIT
-  note over Pay,Biller : Query by the same reference. Exhaustion waits for reconciliation.
+  Pay -> DB : Lock payment/version and wallet;\nvalidate evidence; capture hold once
+  Pay -> DB : Journal: -352.50 Held,\n+350.00 Biller Payable, +2.50 Fee Income\nSentToBiller -> Completed\nPersist history, audit and outcome event; COMMIT
+
+else No definitive result within 10 seconds
+  Worker -> Pay : Report timeout / uncertain outcome
+  Pay -> DB : SentToBiller -> Unknown;\nkeep full 352.50 hold\nPersist status-check work; COMMIT
+
+  note over Worker,Biller
+    Query status using the SAME PL-101 reference.
+    Retry after 1, 5 and 15 minutes.
+    Do not issue another payment request.
+  end note
+
+  loop Scheduled status checks
+    Worker -> Biller : Query status(PL-101)
+    Biller --> Worker : Status response / still unknown
+    Worker -> Pay : Submit received evidence
+    Pay -> DB : Lock payment/version;\napply evidence idempotently
+    alt Definitive success
+      Pay -> DB : Unknown -> Completed\nCapture held funds once;\npost journal and outcome event; COMMIT
+    else Definitive refusal / confirmed not paid
+      Pay -> DB : Unknown -> Failed;\nrelease hold and record refund transition;\nCOMMIT
+    else Still uncertain
+      Pay -> DB : Keep Unknown and hold;\nretain next check or reconciliation work
+    end
+  end
+
+  note over Pay,DB
+    After the three scheduled checks,
+    unresolved payments remain Unknown
+    with funds held until reconciliation
+    provides definitive evidence.
+  end note
+
 else Definitive business refusal
-  Worker -> Pay : Apply refusal evidence (see diagram 04)
+  Biller --> Worker : Refusal code / reason
+  Worker -> Pay : Apply refusal evidence for PL-101
+  note over Pay,DB
+    See sequence diagram 04:
+    record Failed, release the hold,
+    record Refunded, and create the failure outcome.
+    No fee income or agent commission is earned.
+  end note
 end
-Customer -> Pay : GET /api/payments/PL-101
-Pay --> Customer : Current status; Unknown displays "Processing - funds held"
+
+== Notification ==
+
+opt A committed payment outcome exists
+  Notify -> DB : Read committed outbox event;\ndeduplicate event and delivery work
+  Notify ->> Customer : Send SMS and push receipt / result
+  note over Notify
+    Notification failures are retried independently.
+    Payment completion is not rolled back by SMS failure.
+  end note
+end
+
+== Status retrieval ==
+
+opt Customer checks payment status at any time
+  Customer -> Pay : GET /api/payments/PL-101
+  Pay -> DB : Read authorized payment status
+  DB --> Pay : Current state and held amount
+  Pay --> Customer : Current status and details\nUnknown: "Processing - funds held"
+end
+
 @enduml
