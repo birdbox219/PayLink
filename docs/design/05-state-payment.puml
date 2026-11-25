@@ -19,10 +19,21 @@ note right of Unknown
   Funds remain Held. Re-query if supported
   at +1, +5, +15 min; then await evidence.
   Elapsed time alone never releases money.
+
+  Inconclusive evidence keeps the payment
+  Unknown. Elapsed time alone never releases
+  money.
 end note
 note right of Failed
+  Intermediate state.
   Record Failed and Refunded in the same
   transaction as the release journal.
+end note
+note right of Refunded
+  Means the original Hold was released
+  back to Available.
+
+  It is not a refund of a captured payment.
 end note
 note left of Completed
   Terminal even if a later dispute is approved.
