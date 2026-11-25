@@ -1,5 +1,5 @@
 @startuml
-title PayLink | Domain model and application ports
+title PayLink | Domain Model & Application Ports
 hide empty members
 skinparam classAttributeIconSize 0
 skinparam shadowing false
@@ -8,6 +8,13 @@ package "Accounts & Wallet" {
   class User {
     role
     kycLevel
+    status
+  }
+  class Restriction {
+    type : manual | velocity
+    reason
+    expiresAt
+    isActive(now)
   }
   class Wallet {
     /available : Money
@@ -17,10 +24,15 @@ package "Accounts & Wallet" {
     release(hold)
   }
   class PostingAccount {
-    kind : wallet bucket or system account
+    kind : walletBucket | systemAccount
+  }
+  class AgentReceivable {
+    outstandingBalance : Money
+    recoverFrom(float)
   }
   class Journal {
     eventReference
+    occurredAt
     assertBalanced()
   }
   class LedgerEntry {
@@ -33,41 +45,58 @@ package "Accounts & Wallet" {
   class RefundRequest {
     reason
     fundingBasis
+    cashReturnStatus
     approve(evidence)
     decline(reason)
+    acknowledgeCashReturn()
   }
+
+  User "1" -- "0..*" Restriction : subject to
   User "1" -- "0..1" Wallet : owns
-  Wallet "0..1" -- "0..2" PostingAccount : Available / Held
+  User "0..1" -- "0..1" AgentReceivable : owes
+  Wallet "0..1" -- "2" PostingAccount : Available & Held
   note left of PostingAccount
-    Each wallet has both buckets.
-    System accounts belong to no wallet.
+    Each wallet owns 2 buckets.
+    System accounts (Clearing, Payables,
+    FeeIncome, Redress) have 0 wallets.
   end note
   Journal "1" *-- "2..*" LedgerEntry
   PostingAccount "1" -- "0..*" LedgerEntry
   RefundRequest "0..1" -- "0..1" Journal : compensation
   LedgerEntry --> Money
 }
+
 package "Catalog, Fees & Risk" {
-  class Biller
+  class Biller {
+    code
+    active
+  }
   class Service {
     inputSchema
     inquiryMode
+    minPrincipal, maxPrincipal : Money
     active
   }
   class FixedBill {
     invoiceId
     billingPeriod
   }
-  interface FeeStrategy {
-    price(principal, ruleVersion) : Money
+  interface FeeStrategy <<domain service>> {
+    price(principal, service, isAgent, atUtc, ruleVersion) : QuoteBreakdown
   }
-  class RiskChain {
+  class RiskChain <<domain service>> {
     check(block, velocity, bounds, dailyExposure)
   }
   Biller "1" -- "1..*" Service
   Service "1" -- "0..*" FixedBill
 }
+
 package "Payment Processing" {
+  class IdempotencyRecord {
+    actorId, operation, key
+    intentHash
+    responsePayload
+  }
   class Quote {
     payerId, channel, expiresAt
     principal, fee, total : Money
@@ -75,40 +104,53 @@ package "Payment Processing" {
   }
   class Payment {
     reference, version, businessDate
-    state
+    channel, recipientPhone
     principal, fee, total, commission : Money
     apply(evidence)
+  }
+  interface PaymentState <<State pattern>> {
+    onHold(payment)
+    onSent(payment)
+    onConfirm(payment, evidence)
+    onRefuse(payment, evidence)
+    onTimeout(payment)
   }
   class Transition {
     from, to, evidenceRef, occurredAt
   }
   class Hold {
     total : Money
-    status : outstanding / captured / released
+    status : outstanding | captured | released
   }
-  class PaymentService <<application>> {
-    authorize(quote, total, key)
+  class PaymentService <<application service>> {
+    authorize(actor, key, quoteId, total)
     settle(reference, evidence)
   }
+
+  IdempotencyRecord "0..1" -- "0..1" Payment : deduplicates
   Quote "1" -- "0..*" Payment : attempts
+  Payment "1" *-- "1" PaymentState : current state
   Payment "1" *-- "0..*" Transition
   Payment "1" *-- "0..1" Hold
+  PaymentService ..> IdempotencyRecord
   PaymentService ..> RiskChain
   PaymentService ..> FeeStrategy
   PaymentService ..> Payment
   PaymentService ..> Wallet
 }
+
 Service "1" -- "0..*" Quote
 FixedBill "0..1" -- "0..*" Quote
 Wallet "1" -- "0..*" Payment : funds
 Payment "1" -- "0..1" RefundRequest
-Hold ..> Journal : hold and capture or release
+Hold ..> Journal : hold / capture / release
 note right of Quote
-  A rejection need not spend a quote.
+  A rejection does not spend a quote.
   At most one attempt can reserve it.
 end note
+
 package "Biller Integration" {
-  interface BillerAdapter {
+  interface BillerAdapter <<port>> {
     inquire(inputs)
     pay(principal, reference)
     status(reference)
@@ -119,20 +161,29 @@ package "Biller Integration" {
   AdapterFactory ..> BillerAdapter
   note right of BillerAdapter
     ElectroCo: REST (v1/v2)
-    AquaCo: SOAP
-    TopUpNet: REST + callback
-    NetCo: batch; no live inquiry/status
+    AquaCo: SOAP XML
+    TopUpNet: REST + signed callback
+    NetCo: daily batch CSV
   end note
 }
 PaymentService ..> AdapterFactory
-package "Asynchronous consumers" {
-  class PaymentOutcome <<event>>
-  class NotificationDelivery
-  class ReconciliationRun
-  class Discrepancy
+
+package "Asynchronous Consumers" {
+  class PaymentOutcome <<domain event>>
+  class NotificationDelivery {
+    channel, attemptCount, status
+  }
+  class ReconciliationRun {
+    fileId, sha256Digest, businessDate
+  }
+  class Discrepancy {
+    status, evidence, assignee
+    resolve(disposition, reason)
+  }
   ReconciliationRun "0..1" -- "0..*" Discrepancy
   PaymentOutcome "1" -- "0..*" NotificationDelivery
 }
+
 Payment ..> PaymentOutcome : via transactional outbox
 ReconciliationRun ..> PaymentService : submit evidence
 @enduml
