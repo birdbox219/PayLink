@@ -1,278 +1,659 @@
 @startuml
-title PayLink | PostgreSQL logical schema
+title PayLink | PostgreSQL Logical ERD
 hide circle
 skinparam shadowing false
 skinparam classAttributeIconSize 0
 skinparam packageStyle rectangle
+skinparam linetype ortho
 
-package "Identity & access" {
+' =========================================================
+' 1. IDENTITY & ACCESS
+' =========================================================
+
+package "Identity & Access" {
+
   entity Users {
     * id : uuid <<PK>>
     --
     normalized_phone : text <<UQ>>
     normalized_email : text <<UQ>>
-    password_hash, role, kyc_level
+    password_hash : text
+    role : text
+    kyc_level : text
+    status : text
+    created_at : timestamptz
   }
+
+  entity SessionFamilies {
+    * id : uuid <<PK>>
+    --
+    user_id -> Users
+    created_at : timestamptz
+    revoked_at : timestamptz?
+  }
+
   entity Sessions {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     user_id -> Users
-    family_id, refresh_hash, expires_at, revoked_at
+    family_id -> SessionFamilies
+    refresh_hash : text
+    expires_at : timestamptz
+    revoked_at : timestamptz?
   }
+
   entity RecoveryTokens {
-    * token_hash <<PK>>
+    * token_hash : text <<PK>>
+    --
     user_id -> Users
-    expires_at, used_at
+    expires_at : timestamptz
+    used_at : timestamptz?
   }
+
   entity KycRequests {
-    * id <<PK>>
-    subject_id, reviewer_id? -> Users
-    evidence_ref, decision, reason
+    * id : uuid <<PK>>
+    --
+    subject_id -> Users
+    reviewer_id? -> Users
+    evidence_ref : text
+    decision : text
+    reason : text?
+    created_at : timestamptz
+    reviewed_at : timestamptz?
   }
+
   entity AccountRestrictions {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     user_id -> Users
-    type, start_at, end_at?, cleared_at?
+    type : text
+    reason : text?
+    start_at : timestamptz
+    end_at : timestamptz?
+    cleared_at : timestamptz?
   }
+
+  Users ||--o{ SessionFamilies
+  SessionFamilies ||--o{ Sessions
   Users ||--o{ Sessions
   Users ||--o{ RecoveryTokens
   Users ||--o{ KycRequests : subject
+  Users |o--o{ KycRequests : reviewer
   Users ||--o{ AccountRestrictions
 }
 
-package "Services & pricing" {
+' =========================================================
+' 2. BILLERS, SERVICES & PRICING
+' =========================================================
+
+package "Biller Catalog & Pricing" {
+
   entity Billers {
-    * id <<PK>>
-    code <<UQ>>
-    protocol, active
+    * id : uuid <<PK>>
+    --
+    code : text <<UQ>>
+    name : text
+    protocol : text
+    active : boolean
+    created_at : timestamptz
   }
+
   entity Services {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     biller_id -> Billers
-    code, schema_version, input_schema_json
-    inquiry_mode, min_amount, max_amount, active
+    code : text
+    name : text
+    schema_version : integer
+    input_schema_json : jsonb
+    inquiry_mode : text
+    min_amount : numeric(18,2)
+    max_amount : numeric(18,2)
+    active : boolean
     UQ(biller_id, code)
   }
+
   entity Invoices {
-    * id <<PK>>
-    biller_id -> Billers
-    external_invoice_id, billing_period
-    UQ(biller_id, external_invoice_id, billing_period)
+    * id : uuid <<PK>>
+    --
+    service_id -> Services
+    external_invoice_id : text
+    billing_period : text?
+    created_at : timestamptz
+    UQ(service_id, external_invoice_id, billing_period)
   }
+
   entity FeeAndLimitConfigs {
-    * id <<PK>>
-    scope, rule_key, version, config_json
-    effective_from, effective_until?
+    * id : uuid <<PK>>
+    --
+    scope : text
+    rule_key : text
+    version : integer
+    config_json : jsonb
+    effective_from : timestamptz
+    effective_until : timestamptz?
     UQ(scope, rule_key, version)
   }
+
   Billers ||--o{ Services
-  Billers ||--o{ Invoices
+  Services ||--o{ Invoices
 }
 
-package "Authorization & dispatch" {
+' =========================================================
+' 3. QUOTES, PAYMENTS & AUTHORIZATION
+' =========================================================
+
+package "Payment Processing & Authorization" {
+
   entity Quotes {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     payer_id -> Users
     service_id -> Services
     invoice_id? -> Invoices
-    pricing_version, expires_at, channel
-    inputs, principal, fee, total
+    channel : text
+    inputs : jsonb
+    principal : numeric(18,2)
+    fee : numeric(18,2)
+    total : numeric(18,2)
+    pricing_version : integer
+    expires_at : timestamptz
+    created_at : timestamptz
   }
+
   entity Payments {
-    * id <<PK>>
-    reference <<UQ>>
+    * id : uuid <<PK>>
+    --
+    reference : text <<UQ>>
     quote_id -> Quotes
+    payer_id -> Users
+    agent_id? -> Users
     funding_wallet_id -> Wallets
     invoice_id? -> Invoices
-    state, version, business_date, created_at
-    principal, fee, total, commission
-    rule_versions, destination, external_ref?
+    channel : text
+    state : text
+    version : integer
+    business_date : date
+    created_at : timestamptz
+    principal : numeric(18,2)
+    fee : numeric(18,2)
+    total : numeric(18,2)
+    commission : numeric(18,2)
+    rule_versions : jsonb
+    destination : jsonb
+    external_ref : text?
   }
+
   entity IdempotencyRecords {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     actor_id -> Users
-    operation, key, intent_hash
-    resource_ref, response_status, response_body
+    operation : text
+    key : text
+    intent_hash : text
+    payment_id? -> Payments
+    response_status : integer?
+    response_body : jsonb?
+    created_at : timestamptz
     UQ(actor_id, operation, key)
   }
+
   entity PaymentStateTransitions {
     * payment_id -> Payments <<PK>>
-    * sequence <<PK>>
-    from_state, to_state, evidence_ref, at_utc
+    * sequence : integer <<PK>>
+    --
+    from_state : text
+    to_state : text
+    evidence_ref : text?
+    at_utc : timestamptz
   }
+
   entity DispatchWork {
     * payment_id -> Payments <<PK>>
-    provider_reference <<UQ>>
-    status, lease_until?, last_attempt_at?
+    --
+    provider_reference : text <<UQ>>
+    status : text
+    lease_until : timestamptz?
+    attempt_count : integer
+    last_attempt_at : timestamptz?
+    created_at : timestamptz
   }
+
   entity PaymentRetrySchedules {
     * payment_id -> Payments <<PK>>
-    uncertain_since, next_due, attempts, status
+    --
+    uncertain_since : timestamptz
+    next_due : timestamptz?
+    attempts : integer
+    status : text
   }
+
   entity CallbackInbox {
     * biller_id -> Billers <<PK>>
-    * provider_event_id <<PK>>
-    external_ref, digest, received_at, disposition
+    * provider_event_id : text <<PK>>
+    --
+    external_ref : text?
+    digest : text
+    received_at : timestamptz
+    disposition : text
     payment_id? -> Payments
   }
+
   Quotes ||--o{ Payments
+  Users ||--o{ Quotes
+  Services ||--o{ Quotes
+  Invoices |o--o{ Quotes
+
+  Users ||--o{ Payments : payer
+  Users |o--o{ Payments : agent
+
   Payments ||--o{ PaymentStateTransitions
   Payments ||--o| DispatchWork
   Payments ||--o| PaymentRetrySchedules
+  Payments ||--o{ IdempotencyRecords
   Payments |o--o{ CallbackInbox
+  Billers ||--o{ CallbackInbox
 }
-Services ||--o{ Quotes
-Invoices |o--o{ Quotes
 
-package "Funds & accounting" {
+' =========================================================
+' 4. WALLET, LEDGER & FINANCIAL ACCOUNTING
+' =========================================================
+
+package "Wallet & Accounting" {
+
   entity Wallets {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     owner_id -> Users
-    currency : EGP
+    currency : char(3)
+    created_at : timestamptz
     UQ(owner_id, currency)
   }
+
   entity PostingAccounts {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     wallet_id? -> Wallets
-    kind
-    code <<UQ>>
+    kind : text
+    code : text <<UQ>>
+    currency : char(3)
   }
+
   entity Holds {
     * payment_id -> Payments <<PK>>
+    --
     quote_id -> Quotes <<UQ>>
     wallet_id -> Wallets
-    total, status, authorization_date
+    total : numeric(18,2)
+    status : text
+    authorization_date : timestamptz
+    captured_at : timestamptz?
+    released_at : timestamptz?
   }
+
   entity Journals {
-    * id <<PK>>
-    event_reference <<UQ>>
-    kind
+    * id : uuid <<PK>>
+    --
+    event_reference : text <<UQ>>
+    kind : text
     payment_id? -> Payments
     reverses_id? -> Journals
-    currency, posted_at
+    currency : char(3)
+    posted_at : timestamptz
   }
+
   entity LedgerEntries {
     * journal_id -> Journals <<PK>>
-    * line_no <<PK>>
+    * line_no : integer <<PK>>
+    --
     posting_account_id -> PostingAccounts
-    signed_amount : decimal(18,2)
+    signed_amount : numeric(18,2)
   }
+
+  entity DailyExposureBuckets {
+    * user_id -> Users <<PK>>
+    * business_date : date <<PK>>
+    --
+    limit_amount : numeric(18,2)
+    reserved_amount : numeric(18,2)
+    consumed_amount : numeric(18,2)
+    updated_at : timestamptz
+  }
+
+  entity DailyExposureReservations {
+    * payment_id -> Payments <<PK>>
+    --
+    user_id -> Users
+    business_date : date
+    amount : numeric(18,2)
+    status : text
+    created_at : timestamptz
+    released_at : timestamptz?
+  }
+
   entity TopUps {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     target_wallet_id -> Wallets
     source_float_id? -> Wallets
-    method, amount, status, gateway_ref? <<UQ>>
+    method : text
+    amount : numeric(18,2)
+    currency : char(3)
+    status : text
+    gateway_ref : text? <<UQ>>
     journal_id? -> Journals <<UQ>>
+    created_at : timestamptz
   }
-  entity RefundRequests {
-    * id <<PK>>
-    payment_id -> Payments <<UQ>>
-    requester_id, reviewer_id? -> Users
-    status, evidence_ref, funding_basis
-    compensation_id? -> Journals <<UQ>>
-    cash_return_status?, cash_return_ref?
-  }
-  entity AgentReceivables {
-    * id <<PK>>
-    refund_id -> RefundRequests <<UQ>>
-    agent_wallet_id -> Wallets
-    control_account_id -> PostingAccounts
-    original_shortfall
-  }
+
   Wallets |o--o{ PostingAccounts
-  Wallets ||--o{ TopUps : recipient
   Wallets ||--o{ Holds
+  Payments ||--o| Holds
+  Quotes ||--o| Holds
+
   Journals ||--|{ LedgerEntries
   PostingAccounts ||--o{ LedgerEntries
-  RefundRequests ||--o| AgentReceivables
-}
-Users ||--o| Wallets
-Payments ||--o| Holds
-Payments |o--o{ Journals
-Payments ||--o| RefundRequests
 
-package "Batch & reconciliation" {
-  entity BatchManifests {
-    * id <<PK>>
-    biller_id -> Billers
-    batch_ref <<UQ>>
-    cutoff, sealed_at, digest
+  Users ||--o| Wallets
+  Users ||--o{ DailyExposureBuckets
+  Users ||--o{ DailyExposureReservations
+  Payments ||--o| DailyExposureReservations
+
+  DailyExposureBuckets ||--o{ DailyExposureReservations
+
+  Wallets ||--o{ TopUps : recipient
+  Wallets |o--o{ TopUps : source float
+  Journals |o--o| TopUps
+}
+
+' =========================================================
+' 5. REFUNDS & AGENT ACCOUNTING
+' =========================================================
+
+package "Refunds & Agent Accounting" {
+
+  entity RefundRequests {
+    * id : uuid <<PK>>
+    --
+    payment_id -> Payments
+    requester_id -> Users
+    reviewer_id? -> Users
+    reason : text
+    status : text
+    evidence_ref : text?
+    funding_basis : text
+    refund_amount : numeric(18,2)
+    cash_return_status : text?
+    cash_return_ref : text?
+    created_at : timestamptz
+    reviewed_at : timestamptz?
   }
+
+  entity RefundCompensations {
+    * id : uuid <<PK>>
+    --
+    refund_id -> RefundRequests
+    journal_id -> Journals <<UQ>>
+    amount : numeric(18,2)
+    created_at : timestamptz
+  }
+
+  entity AgentReceivables {
+    * id : uuid <<PK>>
+    --
+    agent_id -> Users <<UQ>>
+    control_account_id -> PostingAccounts
+    outstanding_balance : numeric(18,2)
+    updated_at : timestamptz
+  }
+
+  entity AgentReceivableTransactions {
+    * id : uuid <<PK>>
+    --
+    receivable_id -> AgentReceivables
+    refund_id? -> RefundRequests
+    journal_id -> Journals
+    amount : numeric(18,2)
+    transaction_type : text
+    created_at : timestamptz
+  }
+
+  Payments ||--o{ RefundRequests
+  Users ||--o{ RefundRequests : requester
+  Users |o--o{ RefundRequests : reviewer
+
+  RefundRequests ||--o{ RefundCompensations
+  Journals ||--o| RefundCompensations
+
+  Users ||--o| AgentReceivables
+  PostingAccounts ||--o{ AgentReceivables
+  AgentReceivables ||--o{ AgentReceivableTransactions
+  RefundRequests |o--o{ AgentReceivableTransactions
+  Journals ||--o{ AgentReceivableTransactions
+}
+
+' =========================================================
+' 6. BATCH PROCESSING & RECONCILIATION
+' =========================================================
+
+package "Batch & Reconciliation" {
+
+  entity BatchManifests {
+    * id : uuid <<PK>>
+    --
+    biller_id -> Billers
+    batch_ref : text <<UQ>>
+    cutoff : timestamptz
+    sealed_at : timestamptz?
+    submitted_at : timestamptz?
+    digest : text?
+    status : text
+  }
+
   entity BatchRows {
     * batch_id -> BatchManifests <<PK>>
-    * row_no <<PK>>
+    * row_no : integer <<PK>>
+    --
     payment_id -> Payments <<UQ>>
-    principal, currency
+    principal : numeric(18,2)
+    currency : char(3)
+    status : text
   }
+
   entity ReconciliationRuns {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     biller_id -> Billers
-    file_id, digest, business_date, status
-    coverage, is_final, row_count, control_total
-    matched_count, discrepancy_count
+    file_id : text
+    digest : text
+    business_date : date
+    status : text
+    coverage : text
+    is_final : boolean
+    row_count : integer
+    control_total : numeric(18,2)
+    matched_count : integer
+    discrepancy_count : integer
+    created_at : timestamptz
     UQ(biller_id, file_id)
   }
+
   entity SettlementRows {
     * run_id -> ReconciliationRuns <<PK>>
-    * row_no <<PK>>
-    payment_ref, external_ref, outcome
-    principal, currency
+    * row_no : integer <<PK>>
+    --
+    payment_id? -> Payments
+    payment_ref : text?
+    external_ref : text?
+    outcome : text
+    principal : numeric(18,2)
+    currency : char(3)
+    raw_data : jsonb?
   }
+
   entity ReconciliationDiscrepancies {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     run_id? -> ReconciliationRuns
-    conflict_key, evidence_ref, payment_ref
-    local_amount?, biller_amount?
+    settlement_row_id? -> SettlementRows
+    payment_id? -> Payments
+    conflict_key : text
+    evidence_ref : text?
+    local_amount : numeric(18,2)?
+    biller_amount : numeric(18,2)?
     assignee_id? -> Users
-    status, resolution_reason?
+    status : text
+    resolution_reason : text?
+    created_at : timestamptz
+    resolved_at : timestamptz?
   }
+
+  Billers ||--o{ BatchManifests
   BatchManifests ||--o{ BatchRows
+  Payments ||--o| BatchRows
+
+  Billers ||--o{ ReconciliationRuns
   ReconciliationRuns ||--o{ SettlementRows
+  Payments |o--o{ SettlementRows
+
   ReconciliationRuns |o--o{ ReconciliationDiscrepancies
+  SettlementRows |o--o{ ReconciliationDiscrepancies
+  Payments |o--o{ ReconciliationDiscrepancies
+  Users |o--o{ ReconciliationDiscrepancies : assignee
 }
 
-package "Receipts & reliable events" {
+' =========================================================
+' 7. OUTBOX, NOTIFICATIONS & AUDIT
+' =========================================================
+
+package "Reliable Events & Notifications" {
+
   entity OutboxMessages {
-    * event_id <<PK>>
-    type, version, resource_ref, correlation_id
-    payload, occurred_at, lease_until?, published_at?
+    * event_id : uuid <<PK>>
+    --
+    type : text
+    version : integer
+    resource_type : text
+    resource_ref : text
+    correlation_id : text
+    payload : jsonb
+    occurred_at : timestamptz
+    lease_until : timestamptz?
+    published_at : timestamptz?
   }
+
   entity ConsumerInbox {
-    * event_id <<PK>>
-    * consumer <<PK>>
-    handled_at
+    * event_id -> OutboxMessages <<PK>>
+    * consumer : text <<PK>>
+    --
+    handled_at : timestamptz
   }
+
   entity DeliveryDestinations {
-    * id <<PK>>
+    * id : uuid <<PK>>
+    --
     user_id -> Users
-    channel, address_or_token, enabled
+    channel : text
+    address_or_token : text
+    enabled : boolean
+    created_at : timestamptz
   }
+
   entity NotificationDeliveries {
-    * id <<PK>>
-    event_id
+    * id : uuid <<PK>>
+    --
+    event_id -> OutboxMessages
     payment_id -> Payments
-    channel, destination_key, template_code
-    status, next_retry_at?
+    destination_id? -> DeliveryDestinations
+    channel : text
+    destination_key : text
+    template_code : text
+    status : text
+    next_retry_at : timestamptz?
+    created_at : timestamptz
     UQ(event_id, channel, destination_key)
   }
+
   entity DeliveryAttempts {
     * delivery_id -> NotificationDeliveries <<PK>>
-    * attempt_no <<PK>>
-    attempted_at, provider_ref?, result
+    * attempt_no : integer <<PK>>
+    --
+    attempted_at : timestamptz
+    provider_ref : text?
+    result : text
   }
+
   entity AuditLogs {
-    * id <<PK>>
-    actor_or_job, entity_type, entity_ref
+    * id : uuid <<PK>>
+    --
+    actor_user_id? -> Users
+    actor_job : text?
+    entity_type : text
+    entity_ref : text
     journal_id? -> Journals
-    correlation_id, at_utc, action, reason
-    masked_before?, masked_after?
+    correlation_id : text?
+    at_utc : timestamptz
+    action : text
+    reason : text?
+    masked_before : jsonb?
+    masked_after : jsonb?
   }
-  OutboxMessages ||..o{ ConsumerInbox : event identity
-  OutboxMessages ||..o{ NotificationDeliveries
+
+  OutboxMessages ||--o{ ConsumerInbox
+  OutboxMessages ||--o{ NotificationDeliveries
+
+  Payments ||--o{ NotificationDeliveries
+  DeliveryDestinations |o--o{ NotificationDeliveries
   NotificationDeliveries ||--o{ DeliveryAttempts
+
+  Users ||--o{ DeliveryDestinations
+  Users |o--o{ AuditLogs
+  Journals |o--o{ AuditLogs
 }
+
+' =========================================================
+' 8. DESIGN CONSTRAINTS
+' =========================================================
+
 legend bottom
-  PK = primary key; UQ = unique; ? = optional. Arrow fields identify referenced tables.
-  Crow's feet highlight principal relationships. Dashed links correlate events across workers.
-  Accounts with no wallet are system accounts. Sum posted lines by account to read balances.
+  PK = Primary Key
+  UQ = Unique Constraint
+  ? = Nullable / Optional
+  -> = Foreign Key
+
+  Financial amounts use NUMERIC(18,2), never FLOAT/REAL.
+
+  Wallet balances are derived from posted LedgerEntries.
+  Wallets have Available and Held posting accounts.
+  System posting accounts have no wallet.
+
+  Every Journal must balance:
+  SUM(LedgerEntries.signed_amount) = 0 per currency.
+
+  Holds are captured or released only once.
+  Failed payment releases its original hold.
+  Completed payment refunds use RefundRequests and
+  separate compensating journals.
+
+  Daily exposure reservation is atomic with wallet hold.
+  Lock the user/date exposure bucket during authorization.
+
+  Outbox event is committed with the payment transition
+  and corresponding journal in one database transaction.
+
+  CallbackInbox and ConsumerInbox enforce deduplication.
+  Reconciliation discrepancies require investigation;
+  reconciliation does not directly overwrite payment state.
+
+  Additional PostgreSQL constraints:
+  - One Available and one Held posting account per wallet.
+  - Posting-account currency must match wallet currency.
+  - Quote service and invoice service must match.
+  - Payment payer must match quote payer.
+  - Hold total must match payment total.
+  - Daily reservation user/date must match its bucket.
+  - Refund total must not exceed captured payment amount.
+  - Only valid payment-state transitions are accepted.
+  - Unique release/capture journal per hold.
 endlegend
+
 @enduml
