@@ -1,79 +1,137 @@
 @startuml
-title PayLink | Who can do what
+title PayLink | System Use-Case Diagram
 left to right direction
 skinparam shadowing false
 skinparam packageStyle rectangle
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
 
+skinparam actor {
+  BackgroundColor #F9FAFB
+  BorderColor #374151
+  FontColor #111827
+}
+
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #1F2937
+  FontColor #111827
+}
+
+skinparam package {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+  FontColor #0F172A
+}
+
+skinparam usecase {
+  BackgroundColor #EFF6FF
+  BorderColor #2563EB
+  FontColor #111827
+}
+
+skinparam arrow {
+  Color #374151
+  FontColor #374151
+}
+
+' --- Primary Actors (Payer Hierarchy) ---
 actor "Wallet owner" as Payer
 actor Customer
-actor "Shop agent" as Agent
-actor "Walk-in buyer" as Buyer
-actor "Support employee" as Support
-actor Administrator as Admin
-actor "Finance operator\n(scoped Admin)" as Finance
-actor Auditor
-actor Operator
-actor "External biller" as Biller
-actor "Card gateway" as Card
-actor "SMS / push provider" as Messages
+actor "Shop agent" as ShopAgent
 
 Customer --|> Payer
-Agent --|> Payer
-rectangle PayLink {
+ShopAgent --|> Payer
+
+' --- Primary Actors (3 Back-Office Staff Roles per Requirements §1) ---
+actor "Support employee" as Support
+actor "Administrator /\nFinance operator" as Admin
+actor Auditor
+
+' --- Secondary / External Actors ---
+actor "Card gateway" as CardGateway
+actor "External biller" as Biller
+actor "SMS / push provider" as Messages
+actor "Walk-in buyer" as Buyer
+
+rectangle "PayLink Backend System" {
+
   package "Accounts & wallet" {
-    usecase "Register / request verification" as Register
-    usecase "Sign in and manage session" as Login
-    usecase "View balance and ledger" as Balance
-    usecase "Fund wallet or float by card" as Fund
-    usecase "Transfer agent float to\ncustomer wallet for cash" as CashIn
+    usecase "Register / request KYC verification\n(US-01, US-02)" as UC_Register
+    usecase "Sign in and manage session\n(US-33, US-39)" as UC_Login
+    usecase "View wallet balance and ledger\n(US-03)" as UC_Balance
+    usecase "Fund wallet or agent float by card\n(US-04, US-35)" as UC_Fund
+    usecase "Transfer agent float to\ncustomer wallet for cash (US-04)" as UC_CashIn
   }
+
   package "Bills & receipts" {
-    usecase "Browse services and\nobtain a priced quote" as Quote
-    usecase "Authorize a direct payment" as Direct
-    usecase "Sell a bill payment\nfrom agent float" as Retail
-    usecase "Reserve the quoted total" as Reserve
-    usecase "Process confirmation,\nrefusal or callback" as Evidence
-    usecase "Track payment / get receipt" as Track
-    usecase "Deliver outcome receipt" as Notify
-    usecase "Dispute a completed sale" as Dispute
-    usecase "Acknowledge cash return" as CashReturn
+    usecase "Browse catalog and obtain\na priced quote (US-07, US-08)" as UC_Quote
+    usecase "Authorize a direct payment\n(US-09, US-10)" as UC_Direct
+    usecase "Sell a bill payment from\nagent float (US-17)" as UC_Retail
+    usecase "Validate risk rules and\nreserve quoted total (US-12, US-18)" as UC_Reserve
+    usecase "Process biller confirmation,\nrefusal or callback (US-13, US-14)" as UC_Evidence
+    usecase "Track payment and get receipt\n(US-26, US-40)" as UC_Track
+    usecase "Deliver outcome receipt\n(US-26, US-27)" as UC_Notify
+    usecase "Dispute a completed payment\n(US-24)" as UC_Dispute
+    usecase "Acknowledge retail cash return\n(US-24)" as UC_CashReturn
   }
+
   package "Staff & operations" {
-    usecase "Review KYC / restrict spending" as Restrict
-    usecase "Trace payment / review refund" as Review
-    usecase "Provision agent / maintain\ncatalog, fees and limits" as Configure
-    usecase "Reconcile settlement and\nreport daily totals" as Reconcile
-    usecase "Investigate discrepancies" as Cases
-    usecase "Read masked audit evidence" as Audit
-    usecase "Monitor and recover workers" as Monitor
+    usecase "Review KYC and manage\naccount blocks (US-02, US-21)" as UC_Restrict
+    usecase "Trace payment timeline and\nreview refund requests (US-20, US-24)" as UC_Review
+    usecase "Provision agents and maintain\ncatalog, fees and limits (US-06, US-22)" as UC_Configure
+    usecase "Reconcile settlement files and\nreport daily totals (US-25, US-28, US-32)" as UC_Reconcile
+    usecase "Investigate discrepancies\n(US-37)" as UC_Cases
+    usecase "Read masked audit log and verify\nledger integrity (US-05, US-23, US-31)" as UC_Audit
   }
 }
-Customer -- Register
-Payer -- Login
-Payer -- Balance
-Payer -- Fund
-Fund -- Card
-Agent -- CashIn
-Payer -- Quote
-Quote -- Biller : live inquiry
-Customer -- Direct
-Agent -- Retail
-Retail -- Buyer : cash and receipt phone
-Direct ..> Reserve : <<include>>
-Retail ..> Reserve : <<include>>
-Evidence -- Biller
-Payer -- Track
-Payer -- Dispute
-Agent -- CashReturn
-Notify -- Messages
-Notify -- Buyer : retail SMS
-Support -- Restrict
-Support -- Review
-Support -- Cases
-Admin -- Configure
-Finance -- Reconcile
-Reconcile -- Biller : settlement file
-Finance -- Cases
-Auditor -- Audit
-Operator -- Monitor
+
+' --- Layout Alignment Hints ---
+Payer -[hidden]down- Support
+Support -[hidden]down- Admin
+Admin -[hidden]down- Auditor
+
+CardGateway -[hidden]down- Biller
+Biller -[hidden]down- Messages
+Messages -[hidden]down- Buyer
+
+' --- Customer & Agent Associations ---
+Customer -- UC_Register
+Payer -- UC_Login
+Payer -- UC_Balance
+Payer -- UC_Fund
+ShopAgent -- UC_CashIn
+
+Payer -- UC_Quote
+Customer -- UC_Direct
+ShopAgent -- UC_Retail
+Payer -- UC_Track
+Payer -- UC_Dispute
+ShopAgent -- UC_CashReturn
+
+' --- Include Relationships ---
+UC_Direct ..> UC_Reserve : <<include>>
+UC_Retail ..> UC_Reserve : <<include>>
+
+' --- External Actor Associations ---
+UC_Fund -- CardGateway
+UC_Quote -- Biller : live inquiry
+UC_Evidence -- Biller : callback / status
+UC_Reconcile -- Biller : settlement file
+UC_Notify -- Messages
+UC_Retail -- Buyer : cash & receipt phone
+UC_Notify -- Buyer : retail SMS
+
+' --- 3 Staff Role Associations ---
+Support -- UC_Restrict
+Support -- UC_Review
+Support -- UC_Cases
+
+Admin -- UC_Configure
+Admin -- UC_Reconcile
+Admin -- UC_Cases
+
+Auditor -- UC_Audit
 @enduml
