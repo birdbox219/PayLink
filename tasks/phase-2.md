@@ -19,14 +19,17 @@ Each feature owner delivers implementation, tests, migrations for their tables, 
 
 ## Mahmoud Elsayed — Biller Catalog, Mock Providers, ElectroCo v2, and Demo Video
 
-See [Mahmoud's TDD implementation plan](phase-2-mahmoud.md).
+See [Mahmoud's implementation checklist](phase-2-mahmoud.md), the [team handoff](../docs/biller-integration.md#team-handoff), and the [VM verification record](../docs/remote-development.md#phase-2-biller-deployment).
 
-- [ ] Build customer catalog reads and admin create/edit/disable operations for billers and services, plus the catalog admin screen. Validate required fields and service bounds. Allow existing payments to settle after a service is disabled.
-- [ ] Build the ElectroCo REST, AquaCo SOAP-style XML, and TopUpNet async mock instances and adapters. Add controllable delays, refusals, and duplicate callbacks; verify and normalize callbacks and status results; isolate provider failures. Supply settlement-file fixtures for Fatma.
-- [ ] Establish the ElectroCo v1 baseline, then implement v2 in a separate PR: renamed fields, exact integer piasters, and signed requests. Record the exact changed-file list and show that other modules did not need changes. Use a separate extra test provider to prove extensibility.
+- [x] Implement and verify the PostgreSQL-backed catalog reads, versioned admin create/edit/disable operations, input-definition validation, and the React admin component. The API filters disabled catalog entries.
+- [ ] Mount the admin component in Yehia's authenticated shell and verify with Fatma that disabling a service blocks new quotes/authorizations while in-flight payments still settle.
+- [x] Implement the ElectroCo REST, AquaCo SOAP-style XML, and TopUpNet async mocks and adapters, with delay/refusal controls, signed callbacks, durable webhook intake, and settlement fixtures. All three mock health endpoints responded on the VM.
+- [x] Verify ElectroCo v1 and v2 provider contracts: renamed fields, exact integer piasters, signed requests, and unchanged normalized outcomes. Verify that an extra test provider can register through the existing adapter factory.
+- [ ] Finish the course change-request evidence: v2 is included in the biller implementation commit; there is no separate v2 PR. Verify the extra provider through Payment Processing and record the production change scope.
 - [ ] Own the optional NetCo adapter and batch exchange, with Fatma owning settlement decisions. The three live mock billers are required.
-- [ ] Own **HC-02** (ElectroCo timeout), **HC-03** (AquaCo refusal, release, and SMS; with Fatma and Mostafa), **HC-06** (duplicate TopUpNet callback; with Fatma), and **HC-08** (adding a provider). Document **Adapter** and **Factory**.
-- [ ] Write the module-communication ADR and the ElectroCo v2 report section. Prepare mock data and failure controls for the demo recording.
+- [ ] Run full-stack **HC-02** (ElectroCo timeout), **HC-03** (AquaCo refusal, release, and SMS), **HC-06** (duplicate TopUpNet callback settles once), and **HC-08** (new provider through Payment Processing). Provider and inbox tests are green; the financial and notification assertions require the team modules.
+- [x] Draft the module-communication ADR, ElectroCo v2 report material, and synthetic mock scenarios for the demo.
+- [ ] Finish the **Adapter** and **Factory** course write-ups with before/after code and genuine AI prompt/critique evidence.
 - [ ] **Shoot, edit, and export the eight-minute demo video.** Record a successful bill payment, Fatma demonstrating a refusal and hold release, and Mostafa showing the pipeline deploying.
 
 ## Fatma Abdallah — Payment Processing, Fraud, Reconciliation, and Architecture
