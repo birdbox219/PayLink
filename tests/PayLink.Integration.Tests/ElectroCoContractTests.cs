@@ -20,7 +20,6 @@ public sealed class ElectroCoContractTests : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration["BILLER_MODE"] = "ElectroCo";
-        builder.Configuration["ElectroCo:PaymentDelayMilliseconds"] = "500";
         app = builder.Build();
         MockBillerRoutes.Map(app);
         await app.StartAsync();
@@ -91,21 +90,39 @@ public sealed class ElectroCoContractTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DelayedResponseDoesNotLoseProviderOutcomeOrRequireAnotherPayCall()
+    public async Task LostPayResponseDoesNotLoseProviderOutcomeOrRequireAnotherPayCall()
     {
-        using var impatientClient = new HttpClient
-        {
-            BaseAddress = client.BaseAddress,
-            Timeout = TimeSpan.FromMilliseconds(250)
-        };
-        var adapter = new ElectroCoV1Adapter(impatientClient);
+        var transport = new LosePayResponseHandler();
+        using var faultedClient = new HttpClient(transport) { BaseAddress = client.BaseAddress };
+        var adapter = new ElectroCoV1Adapter(faultedClient);
         var invoice = Assert.IsType<BillInquiry>(await adapter.InquireAsync("METER-001", default));
         var payment = new BillerPayment("PL-DELAY", "METER-001", invoice.InvoiceId, invoice.BillingPeriod,
             invoice.Principal, invoice.Currency);
 
         Assert.Equal(BillerOutcome.Unknown, await adapter.PayAsync(payment, default));
         Assert.Equal(new BillerOutcome(BillerOutcomeKind.Confirmed, "EC-PL-DELAY"),
-            await new ElectroCoV1Adapter(client).GetStatusAsync(payment.PaymentReference, default));
+            await adapter.GetStatusAsync(payment.PaymentReference, default));
+        Assert.Equal(1, transport.PayCalls);
+    }
+
+    private sealed class LosePayResponseHandler() : DelegatingHandler(new SocketsHttpHandler())
+    {
+        public int PayCalls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method != HttpMethod.Post)
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+
+            PayCalls++;
+            using var response = await base.SendAsync(request, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            // The provider accepted the real HTTP request; simulate losing its reply at the client.
+            throw new TaskCanceledException("The payment response timed out.", new TimeoutException());
+        }
     }
 
     public async Task DisposeAsync()
