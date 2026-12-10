@@ -1,0 +1,63 @@
+# PayLink — Phase 2 work assignments
+
+
+ **TEAM WORK MAKES DREAM WORK**
+
+ 
+Each feature owner delivers implementation, tests, migrations for their tables, and OpenAPI documentation for their endpoints. Should and Could items follow the SRS priorities; document any agreed deferral with its owner and impact. Work required by a hard case stays in scope.
+
+## Yehia Ashraf — Accounts, Wallet, Pricing, Frontend
+
+- [ ] Build registration, login, refresh/logout, role and ownership checks, agent provisioning, and verification tiers. Own the KYC upgrade and password recovery stories.
+- [ ] Implement Available/Held balances, transaction history, simulated card funding, agent float, and agent cash-in.
+- [ ] Build balanced, append-only journals and expose hold, capture, and release to Payment Processing. Link postings to audit records and implement the ledger-integrity check. Own the wallet side of completed-payment compensation if that feature ships.
+- [ ] Implement configurable fixed, percentage, tiered, and promotional fees, plus agent commission and exact EGP arithmetic. Own fee configuration and its optional admin editor.
+- [ ] Own `clients/paylink/`: build the React + TypeScript app shell, sign-in, wallet funding/history, catalog, inquiry, quote review, confirmation, payment status and receipts, agent cash-in, and agent bill-sale screens. Integrate Mahmoud's catalog admin screen and Fatma's support screens. Test the full flow with the real API.
+- [ ] Package the mobile client with Capacitor as specified in the team design. Test reconnect/resume: recover a payment by reference or retry the original intent with the same key, and clearly distinguish funds held from funds paid.
+- [ ] Own **HC-04** (two payments race for the same wallet). Preserve the **wallet reservation** TDD commit sequence and document the **Strategy** pattern.
+
+
+## Mahmoud Elsayed — Biller Catalog, Mock Providers, ElectroCo v2, and Demo Video
+
+See [Mahmoud's implementation checklist](phase-2-mahmoud.md), the [team handoff](../docs/biller-integration.md#team-handoff), and the [VM verification record](../docs/remote-development.md#phase-2-biller-deployment).
+
+- [x] Implement and verify the PostgreSQL-backed catalog reads, versioned admin create/edit/disable operations, input-definition validation, and the React admin component. The API filters disabled catalog entries.
+- [ ] Mount the admin component in Yehia's authenticated shell and verify with Fatma that disabling a service blocks new quotes/authorizations while in-flight payments still settle.
+- [x] Implement the ElectroCo REST, AquaCo SOAP-style XML, and TopUpNet async mocks and adapters, with delay/refusal controls, signed callbacks, durable webhook intake, and settlement fixtures. All three mock health endpoints responded on the VM.
+- [x] Verify ElectroCo v1 and v2 provider contracts: renamed fields, exact integer piasters, signed requests, and unchanged normalized outcomes. Verify that an extra test provider can register through the existing adapter factory.
+- [ ] Finish the course change-request evidence: v2 is included in the biller implementation commit; there is no separate v2 PR. Verify the extra provider through Payment Processing and record the production change scope.
+- [ ] Own the optional NetCo adapter and batch exchange, with Fatma owning settlement decisions. The three live mock billers are required.
+- [ ] Run full-stack **HC-02** (ElectroCo timeout), **HC-03** (AquaCo refusal, release, and SMS), **HC-06** (duplicate TopUpNet callback settles once), and **HC-08** (new provider through Payment Processing). Provider and inbox tests are green; the financial and notification assertions require the team modules.
+- [x] Draft the module-communication ADR, ElectroCo v2 report material, and synthetic mock scenarios for the demo.
+- [ ] Finish the **Adapter** and **Factory** course write-ups with before/after code and genuine AI prompt/critique evidence.
+- [ ] **Shoot, edit, and export the eight-minute demo video.** Record a successful bill payment, Fatma demonstrating a refusal and hold release, and Mostafa showing the pipeline deploying.
+
+## Fatma Abdallah — Payment Processing, Fraud, Reconciliation, and Architecture
+
+- [ ] Build inquiry and expiring quotes, explicit price consent, customer and agent payments, original-response idempotency, fixed-invoice duplicate protection, and payment history.
+- [ ] Implement the payment state machine, durable dispatch and status checks, single-payment and daily limits, velocity, and account restrictions. Commit the hold before dispatch; leave funds held in `Unknown`; release once on proven refusal.
+- [ ] Build the support payment timeline and discrepancy screens. Own optional support block/unblock and limit editing. Own the completed-payment dispute workflow if it ships, using Yehia's compensation interface. Own optional daily finance reporting.
+- [ ] Build settlement-file validation, matching, and discrepancy reporting. Run reconciliation inside the monolith first, then move it behind the broker. Route settlement evidence through Payment Processing; a discrepancy must not post money or overwrite a terminal state.
+- [ ] Own **HC-01** (replay returns the original payment response) and **HC-07** (conflicting settlement evidence opens a discrepancy without a second debit). Preserve the **payment idempotency** TDD commit sequence. Document **State** and **Chain of Responsibility**.
+- [ ] Write the architecture-style and data-ownership ADRs and coordinate all three ADRs. Write the one-page analysis of performance, availability, and modifiability. Present a refused payment and show that the held funds were returned in the demo.
+- [ ] Assemble, edit, and export the **final PDF (maximum 15 pages)**. Include team roles, architecture, pattern catalogue, test and coverage results, pipeline, ElectroCo v2 evidence, deployment comparison, and AI lessons backed by prompt-log counts. Deliver the PDF to Mahmoud for submission and demonstrate a successful payment in the video.
+
+## Mostafa Mohamed — Notifications, Quality, DevOps, 
+
+**THIS IS ON LOCAL DEPLOYEMNT**
+
+- [ ] Build mock SMS and push receipts for successful and refused payments, templates, delivery status, independent retries, and deduplication. Own device/destination management and any optional email channel. Run notifications inside the monolith first, then move delivery behind the broker. Own the shared outbox publisher and broker setup.
+- [ ] Set up the API/PostgreSQL integration-test harness and an **above 70% domain line coverage** gate. Collect results for the eight hard cases, the **100 payments/sec for one minute** load test (accepted and completed throughput), provider isolation, audit links, and worker restart/replay.
+- [ ] Own **HC-05** (four failed SMS attempts end in `Undelivered`; push is delivered once and payment stays completed). Preserve the **notification retry** TDD commit sequence.
+- [ ] Provide Dockerfiles for runnable components and one full-stack Compose setup. Make CI build, lint, run tests, report coverage, and build images on every push. Deploy from `main` to the team's local host, apply migrations, run health and synthetic-payment checks, and document rollback.
+- [ ] Own the two-command README and the one-page comparison of the local deployment with two cloud options, covering cost, scaling, and risk. Supply test, coverage, and deployment evidence for the PDF.
+- [ ] Demonstrate the pipeline deploying in Mahmoud's recording. Coordinate the verified release commit and `final` tag.
+
+## Shared handoffs and release checks
+
+- [ ] **Transaction ownership:** Yehia owns ledger writes; Fatma owns payment settlement; Mahmoud supplies normalized biller evidence; Mostafa publishes committed events. Reserve principal plus fee and send only principal after commit. Commit financial effects, state transitions, audit, and outbox together.
+- [ ] **Implementation minimums:** Yehia tracks the six core modules, three live mock billers, at least 10 migrated tables, at least 20 documented REST operations, and the working client. Yehia coordinates the migration chain; Mostafa verifies it in CI and deployment.
+- [ ] **Test evidence:** All eight hard cases pass. Preserve the failing-test → implementation → cleanup commits for the three selected TDD features.
+- [ ] **Design evidence:** Each pattern owner provides the problem, before code, AI refactoring prompt and answer, team critique, final code, and folder mapping. Each of the three ADRs compares at least two options and explains the trade-offs.
+- [ ] **Prompt log and review:** Everyone contributes to the [prompt log](../docs/Prompt-log.md): at least five new entries documenting at least five AI suggestions the team rejected or fixed, with reasons. Each PR gets a teammate review.
+- [ ] **Submission:** Mahmoud submits the final PDF and demo as required by the course. Verify that `final` points to the tested Phase 2 release; the existing local tag points to the Phase 1 commit. Everyone prepares to explain their own work and implement a small live change with a test.

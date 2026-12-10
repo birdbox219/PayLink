@@ -1,0 +1,37 @@
+.catalog-console {
+  --ink: #182621;
+  --paper: #f6f3e8;
+  --rule: #9da79a;
+  color: var(--ink);
+  background: var(--paper);
+  padding: clamp(1rem, 4vw, 2.75rem);
+}
+
+.catalog-console header,
+.catalog-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  justify-content: space-between;
+}
+
+.catalog-console header { border-bottom: 2px solid var(--ink); }
+.catalog-console h1 { margin: 0.3rem 0; font: 2.5rem Georgia, serif; }
+.catalog-console small { letter-spacing: 0.06em; }
+.catalog-columns { display: grid; grid-template-columns: minmax(11rem, 1fr) minmax(0, 3fr); gap: 1.5rem; }
+.catalog-console ul { padding: 0; list-style: none; }
+.catalog-console button,
+.catalog-console input,
+.catalog-console select { font: inherit; }
+.catalog-console button { margin: 0.25rem; padding: 0.5rem 0.8rem; }
+.catalog-console [aria-pressed="true"] { background: #214838; color: white; }
+.catalog-console label { display: block; margin: 0.6rem 0; }
+.catalog-console label :is(input:not([type="checkbox"]), select) { display: block; max-width: 100%; }
+.catalog-console fieldset { border: 1px solid var(--rule); margin: 0 0 1rem; }
+.catalog-console [role="alert"] { color: #9a2d1a; }
+.catalog-console :focus-visible { outline: 3px solid #00734f; outline-offset: 2px; }
+
+@media (max-width: 38rem) {
+  .catalog-columns { grid-template-columns: minmax(0, 1fr); }
+}

@@ -171,3 +171,9 @@ On **21 November 2026**, commit `2b9f00b` was copied from a Git archive to a fre
 | `/openapi/v1.json` | HTTP 200; OpenAPI 3.1.1 with `GET /api/system/info`. |
 
 The [hosted CI run for that revision](https://github.com/birdbox219/PayLink/actions/runs/44899578360) also passed `build-lint-test` and `docker-verify`. These results establish startup and connectivity for this revision; they do not establish data persistence after a restart or acceptance of future migrations and biller mocks.
+
+### Phase 2 biller deployment
+
+On **10 December 2026**, the team deployed biller commit `56f9277` to the existing `paylink-smoke` project on the Linux VM. The API and three mock images built. The schema owner applied `InitialBillerCatalog` and `BillerCallbackInbox`; the lower-privilege `paylink_api` login could read three seeded billers, three services, and the empty callback inbox.
+
+The API liveness, readiness, and system-info checks passed; ElectroCo, AquaCo, and TopUpNet health checks returned HTTP 200 on ports 5001–5003. The deployed OpenAPI document exposed `/api/admin/billers` and `/api/webhooks/{billerCode}`. A separate read-only SSH check confirmed all four HTTP health responses and the OpenAPI routes. This verifies the biller deployment and schema access; it does not establish end-to-end payment settlement, automated deployment from `main`, or rollback.

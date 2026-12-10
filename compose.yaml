@@ -20,11 +20,50 @@ services:
     environment:
       Database__Host: postgres
       Database__Password: ${PAYLINK_API_PASSWORD:?Set PAYLINK_API_PASSWORD in .env}
+      Billers__ElectroCo__BaseUrl: http://electroco-mock:8080/
+      Billers__ElectroCo__Version: ${ELECTROCO_API_VERSION:-1}
+      Billers__ElectroCo__V2SigningSecret: ${ELECTROCO_V2_SIGNING_SECRET:-}
+      Billers__AquaCo__BaseUrl: http://aquaco-mock:8080/
+      Billers__TopUpNet__BaseUrl: http://topupnet-mock:8080/
+      Billers__TopUpNet__SigningSecret: ${TOPUPNET_SIGNING_SECRET:-}
+      Authentication__Issuer: ${PAYLINK_AUTH_ISSUER:-}
+      Authentication__Audience: ${PAYLINK_AUTH_AUDIENCE:-}
+      Authentication__SigningKey: ${PAYLINK_AUTH_SIGNING_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"
+
+  electroco-mock:
+    build: ./mocks/PayLink.MockBillerHost
+    environment:
+      BILLER_MODE: ElectroCo
+      ElectroCo__PaymentDelayMilliseconds: ${ELECTROCO_PAYMENT_DELAY_MS:-0}
+      ElectroCo__V2SigningSecret: ${ELECTROCO_V2_SIGNING_SECRET:-}
+    ports:
+      - "127.0.0.1:5001:8080"
+
+  aquaco-mock:
+    build: ./mocks/PayLink.MockBillerHost
+    environment:
+      BILLER_MODE: AquaCo
+      AquaCo__PaymentDelayMilliseconds: ${AQUACO_PAYMENT_DELAY_MS:-3000}
+    ports:
+      - "127.0.0.1:5002:8080"
+
+  topupnet-mock:
+    profiles: [topupnet]
+    build: ./mocks/PayLink.MockBillerHost
+    environment:
+      BILLER_MODE: TopUpNet
+      TopUpNet__CallbackUrl: http://paylink-api:8080/api/webhooks/topupnet
+      TopUpNet__SigningSecret: ${TOPUPNET_SIGNING_SECRET:-}
+      TopUpNet__CallbackDelayMilliseconds: ${TOPUPNET_CALLBACK_DELAY_MS:-120000}
+      TopUpNet__DuplicateCallback: ${TOPUPNET_DUPLICATE_CALLBACK:-false}
+      TopUpNet__Refuse: ${TOPUPNET_REFUSE:-false}
+    ports:
+      - "127.0.0.1:5003:8080"
 
 volumes:
   pgdata:

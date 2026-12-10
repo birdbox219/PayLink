@@ -1,9 +1,15 @@
 <Solution>
+  <Folder Name="/mocks/">
+    <Project Path="mocks/PayLink.MockBillerHost/PayLink.MockBillerHost.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/PayLink.Api/PayLink.Api.csproj" />
+    <Project Path="src/PayLink.Application/PayLink.Application.csproj" />
     <Project Path="src/PayLink.Domain/PayLink.Domain.csproj" />
+    <Project Path="src/PayLink.Infrastructure/PayLink.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PayLink.Domain.Tests/PayLink.Domain.Tests.csproj" />
+    <Project Path="tests/PayLink.Integration.Tests/PayLink.Integration.Tests.csproj" />
   </Folder>
 </Solution>

@@ -4,4 +4,5 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.sql text eol=lf
+mocks/settlement/*.csv text eol=lf
 *.md whitespace=-blank-at-eol
