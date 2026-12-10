@@ -5,6 +5,7 @@
 *.suo
 
 # Build, dependency and verification output
+.dotnet/
 [Bb]in/
 [Oo]bj/
 node_modules/

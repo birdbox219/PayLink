@@ -14,3 +14,57 @@ GET {{baseUrl}}/health/live
 
 ### OpenAPI document
 GET {{baseUrl}}/openapi/v1.json
+
+### Active billers
+GET {{baseUrl}}/api/billers
+Authorization: Bearer {{accessToken}}
+
+### Active ElectroCo services
+GET {{baseUrl}}/api/billers/electroco/services
+Authorization: Bearer {{accessToken}}
+
+### Admin: read a biller and its ETag
+GET {{baseUrl}}/api/admin/billers/electroco
+Authorization: Bearer {{adminToken}}
+
+### Admin: list all billers
+GET {{baseUrl}}/api/admin/billers
+Authorization: Bearer {{adminToken}}
+
+### Admin: create a biller
+POST {{baseUrl}}/api/admin/billers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"code":"demo-electric","name":"Demo Electric","adapter":"ElectroCo","active":true}
+
+### Admin: disable the biller using its current ETag
+PUT {{baseUrl}}/api/admin/billers/demo-electric
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+If-Match: "1"
+
+{"code":"demo-electric","name":"Demo Electric","adapter":"ElectroCo","active":false}
+
+### Admin: list services, including disabled
+GET {{baseUrl}}/api/admin/billers/demo-electric/services
+Authorization: Bearer {{adminToken}}
+
+### Admin: create a service
+POST {{baseUrl}}/api/admin/billers/demo-electric/services
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"code":"electricity","definition":{"name":"Electricity","active":true,"inquiryMode":"live","minimum":"5.00","maximum":"10000.00","fields":[{"name":"meter","type":"text","required":true}]}}
+
+### Admin: read a service and its ETag
+GET {{baseUrl}}/api/admin/billers/demo-electric/services/electricity
+Authorization: Bearer {{adminToken}}
+
+### Admin: disable the service using its current ETag
+PUT {{baseUrl}}/api/admin/billers/demo-electric/services/electricity
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+If-Match: "1"
+
+{"code":"electricity","definition":{"name":"Electricity","active":false,"inquiryMode":"live","minimum":"5.00","maximum":"10000.00","fields":[{"name":"meter","type":"text","required":true}]}}

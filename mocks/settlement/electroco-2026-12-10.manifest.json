@@ -1,0 +1,12 @@
+{
+  "biller": "electroco",
+  "fileId": "electroco-test-2026-12-10",
+  "schemaVersion": 1,
+  "businessDate": "2026-12-10",
+  "coveredFromUtc": "2026-12-09T22:00:00Z",
+  "coveredUntilUtc": "2026-12-10T22:00:00Z",
+  "complete": true,
+  "rowCount": 2,
+  "principalControlTotal": "475.00",
+  "sha256": "56d977f46f61e6a3b66db7b691fe7232ddc58ad8bd902d78ede7b4e14d78da31"
+}

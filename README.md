@@ -26,7 +26,7 @@ Run `docker compose ps` and wait for PostgreSQL to be healthy and the API to be 
 | [System info](http://127.0.0.1:8080/api/system/info) | JSON with `service: "PayLink API"`, phase and UTC timestamp. |
 | [OpenAPI](http://127.0.0.1:8080/openapi/v1.json) | JSON describing `GET /api/system/info`. Use this route for the current scaffold; `/swagger` UI is planned. |
 
-Only the API is published, on loopback port 8080; the database stays inside Compose. [PayLink.http](PayLink.http) contains requests for all starter routes.
+The API is published on loopback port 8080; the database stays inside Compose. The ElectroCo and AquaCo mock health endpoints are on loopback ports 5001 and 5002. The TopUpNet mock is available through the `topupnet` Compose profile with `TOPUPNET_SIGNING_SECRET` set; apply the inbox migration before testing callback intake. [PayLink.http](PayLink.http) includes catalog requests.
 
 ### Day-to-day commands
 
@@ -58,3 +58,5 @@ scripts/tunnel.ps1      # open http://127.0.0.1:8080/health from this workstatio
 [GitHub Actions](.github/workflows/ci-cd.yml) runs on pushes and pull requests using hosted Linux runners. `build-lint-test` verifies formatting, builds the .NET 10 solution and runs its domain tests with coverage. `docker-verify` builds the API image, starts PostgreSQL and checks readiness, system info and OpenAPI. Neither job depends on a developer VM or deploys to one.
 
 The [solution guide](docs/project-structure-and-solution.md) describes the target architecture; see the [remaining Phase 1 tasks](tasks/phase-1-remaining.md) for outstanding work.
+
+See [Biller catalog and mock integrations](docs/biller-integration.md) for the Phase 2 catalog migration, mock controls, and ElectroCo v2 configuration.
