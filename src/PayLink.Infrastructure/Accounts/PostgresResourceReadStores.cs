@@ -1,0 +1,154 @@
+using Microsoft.EntityFrameworkCore;
+using PayLink.Application.Accounts;
+using PayLink.Infrastructure.Persistence;
+
+namespace PayLink.Infrastructure.Accounts;
+
+public sealed class PostgresWalletReadStore(PayLinkDbContext database) : IWalletReadStore
+{
+    public async Task<WalletSummary?> GetWalletByOwnerAsync(Guid ownerId, CancellationToken cancellationToken)
+    {
+        var wallet = await database.Wallets.AsNoTracking()
+            .Where(row => row.OwnerId == ownerId)
+            .OrderBy(row => row.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return wallet is null ? null : await BuildSummaryAsync(wallet, cancellationToken);
+    }
+
+    public async Task<WalletSummary?> GetWalletByIdAsync(Guid walletId, CancellationToken cancellationToken)
+    {
+        var wallet = await database.Wallets.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Id == walletId, cancellationToken);
+
+        return wallet is null ? null : await BuildSummaryAsync(wallet, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<LedgerEntryView>> ListLedgerEntriesByWalletAsync(
+        Guid walletId,
+        CancellationToken cancellationToken)
+    {
+        return await (
+            from entry in database.LedgerEntries.AsNoTracking()
+            join account in database.PostingAccounts.AsNoTracking() on entry.PostingAccountId equals account.Id
+            join journal in database.Journals.AsNoTracking() on entry.JournalId equals journal.Id
+            where account.WalletId == walletId
+            orderby journal.PostedAt, journal.Id, entry.LineNo
+            select new LedgerEntryView(
+                journal.Id,
+                entry.LineNo,
+                journal.EventReference,
+                journal.Kind,
+                account.Kind,
+                entry.SignedAmount,
+                journal.Currency,
+                journal.PaymentId,
+                journal.PostedAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task<WalletSummary> BuildSummaryAsync(WalletRow wallet, CancellationToken cancellationToken)
+    {
+        var sums = await (
+            from entry in database.LedgerEntries.AsNoTracking()
+            join account in database.PostingAccounts.AsNoTracking() on entry.PostingAccountId equals account.Id
+            where account.WalletId == wallet.Id
+            group entry.SignedAmount by account.Kind
+            into bucket
+            select new { Kind = bucket.Key, Total = bucket.Sum() })
+            .ToListAsync(cancellationToken);
+
+        var available = sums.SingleOrDefault(x => x.Kind == "Available")?.Total ?? 0.00m;
+        var held = sums.SingleOrDefault(x => x.Kind == "Held")?.Total ?? 0.00m;
+
+        return new WalletSummary(
+            WalletId: wallet.Id,
+            OwnerId: wallet.OwnerId,
+            Currency: wallet.Currency,
+            AvailableBalance: available,
+            HeldBalance: held,
+            CreatedAt: wallet.CreatedAt);
+    }
+}
+
+public sealed class PostgresPaymentReadStore(PayLinkDbContext database) : IPaymentReadStore
+{
+    public async Task<IReadOnlyList<PaymentSummaryView>> ListPaymentsByOwnerAsync(
+        Guid ownerId,
+        CancellationToken cancellationToken)
+    {
+        return await (
+            from payment in database.Payments.AsNoTracking()
+            join wallet in database.Wallets.AsNoTracking() on payment.FundingWalletId equals wallet.Id
+            where wallet.OwnerId == ownerId
+            orderby payment.CreatedAt, payment.Id
+            select new PaymentSummaryView(
+                payment.Id,
+                payment.Reference,
+                wallet.OwnerId,
+                payment.PayerId,
+                payment.AgentId,
+                payment.FundingWalletId,
+                payment.Channel,
+                payment.State,
+                payment.BusinessDate,
+                payment.Principal,
+                payment.Fee,
+                payment.Total,
+                payment.Commission,
+                payment.CreatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<PaymentSummaryView?> GetPaymentByReferenceAsync(
+        string reference,
+        CancellationToken cancellationToken)
+    {
+        return await (
+            from payment in database.Payments.AsNoTracking()
+            join wallet in database.Wallets.AsNoTracking() on payment.FundingWalletId equals wallet.Id
+            where payment.Reference == reference
+            select new PaymentSummaryView(
+                payment.Id,
+                payment.Reference,
+                wallet.OwnerId,
+                payment.PayerId,
+                payment.AgentId,
+                payment.FundingWalletId,
+                payment.Channel,
+                payment.State,
+                payment.BusinessDate,
+                payment.Principal,
+                payment.Fee,
+                payment.Total,
+                payment.Commission,
+                payment.CreatedAt))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+}
+
+public sealed class PostgresAuditReadStore(PayLinkDbContext database) : IAuditReadStore
+{
+    public async Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        return await database.AuditLogs.AsNoTracking()
+            .OrderByDescending(row => row.AtUtc)
+            .ThenByDescending(row => row.Id)
+            .Take(limit)
+            .Select(row => new AuditEventView(
+                row.Id,
+                row.ActorUserId,
+                row.ActorJob,
+                row.EntityType,
+                row.EntityRef,
+                row.Action,
+                row.Reason,
+                row.CorrelationId,
+                row.MaskedBefore,
+                row.MaskedAfter,
+                row.AtUtc))
+            .ToListAsync(cancellationToken);
+    }
+}

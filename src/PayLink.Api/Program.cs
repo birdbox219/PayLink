@@ -3,9 +3,12 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using PayLink.Api.Auth;
 using PayLink.Api.Health;
+using PayLink.Application.Accounts;
 using PayLink.Application.BillerCatalog;
 using PayLink.Application.BillerIntegration;
+using PayLink.Infrastructure.Accounts;
 using PayLink.Infrastructure.BillerIntegration;
 using PayLink.Infrastructure.BillerIntegration.AquaCo;
 using PayLink.Infrastructure.BillerIntegration.ElectroCo;
@@ -34,12 +37,27 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         options.TokenValidationParameters.ValidIssuer = authentication["Issuer"];
         options.TokenValidationParameters.IssuerSigningKey = new SymmetricSecurityKey(key);
         options.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.HmacSha256];
+        options.TokenValidationParameters.ValidateLifetime = true;
+        options.TokenValidationParameters.ClockSkew = TimeSpan.Zero;
     }
 });
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDbContext<PayLinkDbContext>((services, options) =>
     options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>()));
+builder.Services.AddSingleton<IPasswordHasher, PasswordHasher>();
+builder.Services.AddSingleton<IRefreshTokenGenerator, RefreshTokenGenerator>();
+builder.Services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
+builder.Services.AddScoped<IAccountRegistrationStore, PostgresAccountRegistrationStore>();
+builder.Services.AddScoped<ICustomerRegistrationService, CustomerRegistrationService>();
+builder.Services.AddScoped<IAuthSessionStore, PostgresAuthSessionStore>();
+builder.Services.AddScoped<IAuthSessionService, AuthSessionService>();
+builder.Services.AddScoped<IKycUpgradeStore, PostgresKycUpgradeStore>();
+builder.Services.AddScoped<IKycUpgradeService, KycUpgradeService>();
+builder.Services.AddScoped<IWalletReadStore, PostgresWalletReadStore>();
+builder.Services.AddScoped<IPaymentReadStore, PostgresPaymentReadStore>();
+builder.Services.AddScoped<IAuditReadStore, PostgresAuditReadStore>();
+builder.Services.AddScoped<IResourceReadService, ResourceReadService>();
 builder.Services.AddScoped<IBillerCatalog, PostgresBillerCatalog>();
 builder.Services.AddScoped<IBillerCallbackInbox, PostgresBillerCallbackInbox>();
 foreach (var (adapter, port) in new[] { ("ElectroCo", 5001), ("AquaCo", 5002), ("TopUpNet", 5003) })
