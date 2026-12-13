@@ -9,6 +9,16 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
     internal DbSet<CatalogAuditRow> CatalogAudit => Set<CatalogAuditRow>();
     internal DbSet<CallbackInboxRow> CallbackInbox => Set<CallbackInboxRow>();
     internal DbSet<CallbackConflictRow> CallbackConflicts => Set<CallbackConflictRow>();
+    internal DbSet<UserRow> Users => Set<UserRow>();
+    internal DbSet<WalletRow> Wallets => Set<WalletRow>();
+    internal DbSet<SessionFamilyRow> SessionFamilies => Set<SessionFamilyRow>();
+    internal DbSet<SessionRow> Sessions => Set<SessionRow>();
+    internal DbSet<KycRequestRow> KycRequests => Set<KycRequestRow>();
+    internal DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
+    internal DbSet<PostingAccountRow> PostingAccounts => Set<PostingAccountRow>();
+    internal DbSet<JournalRow> Journals => Set<JournalRow>();
+    internal DbSet<LedgerEntryRow> LedgerEntries => Set<LedgerEntryRow>();
+    internal DbSet<PaymentRow> Payments => Set<PaymentRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -39,6 +49,146 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
         callbacks.ToTable("biller_callback_inbox").HasKey(row => new { row.BillerCode, row.EventId });
         var conflicts = modelBuilder.Entity<CallbackConflictRow>();
         conflicts.ToTable("biller_callback_conflicts").HasKey(row => new { row.BillerCode, row.EventId, row.Hash });
+
+        var users = modelBuilder.Entity<UserRow>();
+        users.ToTable("users").HasKey(row => row.Id);
+        users.Property(row => row.Name).HasMaxLength(120);
+        users.Property(row => row.NormalizedPhone).HasMaxLength(16);
+        users.Property(row => row.NormalizedEmail).HasMaxLength(254);
+        users.Property(row => row.Role).HasMaxLength(32);
+        users.Property(row => row.KycLevel).HasMaxLength(32);
+        users.Property(row => row.Status).HasMaxLength(32);
+        users.HasIndex(row => row.NormalizedPhone).IsUnique();
+        users.HasIndex(row => row.NormalizedEmail).IsUnique();
+
+        var wallets = modelBuilder.Entity<WalletRow>();
+        wallets.ToTable("wallets").HasKey(row => row.Id);
+        wallets.Property(row => row.Currency).HasColumnType("character(3)").HasMaxLength(3);
+        wallets.HasIndex(row => new { row.OwnerId, row.Currency }).IsUnique();
+        wallets.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.OwnerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var sessionFamilies = modelBuilder.Entity<SessionFamilyRow>();
+        sessionFamilies.ToTable("session_families").HasKey(row => row.Id);
+        sessionFamilies.Property(row => row.RevocationReason).HasMaxLength(64);
+        sessionFamilies.Property(row => row.Version).IsConcurrencyToken();
+        sessionFamilies.HasIndex(row => row.UserId);
+        sessionFamilies.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var sessions = modelBuilder.Entity<SessionRow>();
+        sessions.ToTable("sessions").HasKey(row => row.Id);
+        sessions.Property(row => row.RefreshHash).HasMaxLength(64);
+        sessions.Property(row => row.Version).IsConcurrencyToken();
+        sessions.HasIndex(row => row.RefreshHash).IsUnique();
+        sessions.HasIndex(row => row.FamilyId);
+        sessions.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        sessions.HasOne<SessionFamilyRow>()
+            .WithMany()
+            .HasForeignKey(row => row.FamilyId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var kycRequests = modelBuilder.Entity<KycRequestRow>();
+        kycRequests.ToTable("kyc_requests").HasKey(row => row.Id);
+        kycRequests.Property(row => row.EvidenceRef).HasMaxLength(200);
+        kycRequests.Property(row => row.Decision).HasMaxLength(32);
+        kycRequests.Property(row => row.Reason).HasMaxLength(500);
+        kycRequests.Property(row => row.Version).IsConcurrencyToken();
+        kycRequests.HasIndex(row => row.SubjectId)
+            .IsUnique()
+            .HasDatabaseName("IX_kyc_requests_SubjectId_Pending")
+            .HasFilter("\"Decision\" = 'Pending'");
+        kycRequests.HasIndex(row => new { row.Decision, row.CreatedAt, row.Id });
+        kycRequests.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.SubjectId)
+            .OnDelete(DeleteBehavior.Restrict);
+        kycRequests.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.ReviewerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var auditLogs = modelBuilder.Entity<AuditLogRow>();
+        auditLogs.ToTable("audit_logs").HasKey(row => row.Id);
+        auditLogs.Property(row => row.ActorJob).HasMaxLength(64);
+        auditLogs.Property(row => row.EntityType).HasMaxLength(64);
+        auditLogs.Property(row => row.EntityRef).HasMaxLength(128);
+        auditLogs.Property(row => row.CorrelationId).HasMaxLength(128);
+        auditLogs.Property(row => row.Action).HasMaxLength(64);
+        auditLogs.Property(row => row.Reason).HasMaxLength(500);
+        auditLogs.Property(row => row.MaskedBefore).HasColumnType("jsonb");
+        auditLogs.Property(row => row.MaskedAfter).HasColumnType("jsonb");
+        auditLogs.HasIndex(row => new { row.EntityType, row.EntityRef });
+        auditLogs.HasIndex(row => row.AtUtc);
+        auditLogs.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var postingAccounts = modelBuilder.Entity<PostingAccountRow>();
+        postingAccounts.ToTable("posting_accounts").HasKey(row => row.Id);
+        postingAccounts.Property(row => row.Kind).HasMaxLength(32);
+        postingAccounts.Property(row => row.Code).HasMaxLength(128);
+        postingAccounts.Property(row => row.Currency).HasColumnType("character(3)").HasMaxLength(3);
+        postingAccounts.HasIndex(row => row.Code).IsUnique();
+        postingAccounts.HasIndex(row => new { row.WalletId, row.Kind });
+        postingAccounts.HasOne<WalletRow>()
+            .WithMany()
+            .HasForeignKey(row => row.WalletId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var journals = modelBuilder.Entity<JournalRow>();
+        journals.ToTable("journals").HasKey(row => row.Id);
+        journals.Property(row => row.EventReference).HasMaxLength(128);
+        journals.Property(row => row.Kind).HasMaxLength(64);
+        journals.Property(row => row.Currency).HasColumnType("character(3)").HasMaxLength(3);
+        journals.HasIndex(row => row.EventReference).IsUnique();
+
+        var ledgerEntries = modelBuilder.Entity<LedgerEntryRow>();
+        ledgerEntries.ToTable("ledger_entries").HasKey(row => new { row.JournalId, row.LineNo });
+        ledgerEntries.Property(row => row.SignedAmount).HasPrecision(18, 2);
+        ledgerEntries.HasIndex(row => row.PostingAccountId);
+        ledgerEntries.HasOne<JournalRow>()
+            .WithMany()
+            .HasForeignKey(row => row.JournalId)
+            .OnDelete(DeleteBehavior.Restrict);
+        ledgerEntries.HasOne<PostingAccountRow>()
+            .WithMany()
+            .HasForeignKey(row => row.PostingAccountId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var payments = modelBuilder.Entity<PaymentRow>();
+        payments.ToTable("payments").HasKey(row => row.Id);
+        payments.Property(row => row.Reference).HasMaxLength(128);
+        payments.Property(row => row.Channel).HasMaxLength(32);
+        payments.Property(row => row.State).HasMaxLength(32);
+        payments.Property(row => row.Version).IsConcurrencyToken();
+        payments.Property(row => row.Principal).HasPrecision(18, 2);
+        payments.Property(row => row.Fee).HasPrecision(18, 2);
+        payments.Property(row => row.Total).HasPrecision(18, 2);
+        payments.Property(row => row.Commission).HasPrecision(18, 2);
+        payments.HasIndex(row => row.Reference).IsUnique();
+        payments.HasIndex(row => new { row.FundingWalletId, row.BusinessDate });
+        payments.HasIndex(row => new { row.PayerId, row.CreatedAt, row.Id });
+        payments.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.PayerId)
+            .OnDelete(DeleteBehavior.Restrict);
+        payments.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.AgentId)
+            .OnDelete(DeleteBehavior.Restrict);
+        payments.HasOne<WalletRow>()
+            .WithMany()
+            .HasForeignKey(row => row.FundingWalletId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 
     private static ServiceRow SeedService(string biller, string code, string name, string mode, string field, string type) =>
@@ -104,4 +254,123 @@ internal sealed class CallbackConflictRow
     public required string Hash { get; init; }
     public required string Evidence { get; init; }
     public DateTimeOffset ReceivedAt { get; init; }
+}
+
+internal sealed class UserRow
+{
+    public Guid Id { get; init; }
+    public required string Name { get; init; }
+    public required string NormalizedPhone { get; init; }
+    public required string NormalizedEmail { get; init; }
+    public required string PasswordHash { get; init; }
+    public required string Role { get; init; }
+    public required string KycLevel { get; set; }
+    public required string Status { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+internal sealed class WalletRow
+{
+    public Guid Id { get; init; }
+    public Guid OwnerId { get; init; }
+    public required string Currency { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+internal sealed class SessionFamilyRow
+{
+    public Guid Id { get; init; }
+    public Guid UserId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public string? RevocationReason { get; set; }
+    public long Version { get; set; }
+}
+
+internal sealed class SessionRow
+{
+    public Guid Id { get; init; }
+    public Guid FamilyId { get; init; }
+    public Guid UserId { get; init; }
+    public required string RefreshHash { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset ExpiresAt { get; init; }
+    public DateTimeOffset? RetiredAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public Guid? ReplacedBySessionId { get; set; }
+    public long Version { get; set; }
+}
+
+internal sealed class KycRequestRow
+{
+    public Guid Id { get; init; }
+    public Guid SubjectId { get; init; }
+    public Guid? ReviewerId { get; set; }
+    public required string EvidenceRef { get; init; }
+    public required string Decision { get; set; }
+    public string? Reason { get; set; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public long Version { get; set; }
+}
+
+internal sealed class AuditLogRow
+{
+    public Guid Id { get; init; }
+    public Guid? ActorUserId { get; init; }
+    public string? ActorJob { get; init; }
+    public required string EntityType { get; init; }
+    public required string EntityRef { get; init; }
+    public string? CorrelationId { get; init; }
+    public DateTimeOffset AtUtc { get; init; }
+    public required string Action { get; init; }
+    public string? Reason { get; init; }
+    public string? MaskedBefore { get; init; }
+    public string? MaskedAfter { get; init; }
+}
+
+internal sealed class PostingAccountRow
+{
+    public Guid Id { get; init; }
+    public Guid? WalletId { get; init; }
+    public required string Kind { get; init; }
+    public required string Code { get; init; }
+    public required string Currency { get; init; }
+}
+
+internal sealed class JournalRow
+{
+    public Guid Id { get; init; }
+    public required string EventReference { get; init; }
+    public required string Kind { get; init; }
+    public Guid? PaymentId { get; init; }
+    public Guid? ReversesId { get; init; }
+    public required string Currency { get; init; }
+    public DateTimeOffset PostedAt { get; init; }
+}
+
+internal sealed class LedgerEntryRow
+{
+    public Guid JournalId { get; init; }
+    public int LineNo { get; init; }
+    public Guid PostingAccountId { get; init; }
+    public decimal SignedAmount { get; init; }
+}
+
+internal sealed class PaymentRow
+{
+    public Guid Id { get; init; }
+    public required string Reference { get; init; }
+    public Guid PayerId { get; init; }
+    public Guid? AgentId { get; init; }
+    public Guid FundingWalletId { get; init; }
+    public required string Channel { get; init; }
+    public required string State { get; set; }
+    public long Version { get; set; }
+    public DateOnly BusinessDate { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public decimal Principal { get; init; }
+    public decimal Fee { get; init; }
+    public decimal Total { get; init; }
+    public decimal Commission { get; init; }
 }
