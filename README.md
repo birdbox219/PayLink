@@ -57,6 +57,6 @@ scripts/tunnel.ps1      # open http://127.0.0.1:8080/health from this workstatio
 
 [GitHub Actions](.github/workflows/ci-cd.yml) runs on pushes and pull requests using hosted Linux runners. `build-lint-test` verifies formatting, builds the .NET 10 solution and runs its domain tests with coverage. `docker-verify` builds the API image, starts PostgreSQL and checks readiness, system info and OpenAPI. Neither job depends on a developer VM or deploys to one.
 
-The [solution guide](docs/project-structure-and-solution.md) describes the target architecture; see the [remaining Phase 1 tasks](tasks/phase-1-remaining.md) for outstanding work.
+The [solution guide](docs/project-structure-and-solution.md) describes the target architecture; see the [remaining Phase 1 tasks](tasks/phase-1-remaining.md) for outstanding work. Phase 2 decisions and current evidence are in the [ADR index](docs/adr/README.md), [pattern catalogue](docs/design/pattern-catalogue.md), and [quality-attribute analysis](docs/design/quality-attributes-analysis.md).
 
 See [Biller catalog and mock integrations](docs/biller-integration.md) for the Phase 2 catalog migration, mock controls, and ElectroCo v2 configuration.

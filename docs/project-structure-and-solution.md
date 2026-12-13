@@ -3,6 +3,8 @@
 **Design baseline · 21 November 2026**  
 This document specifies where PayLink's code belongs, how its components communicate, and how the team will build and deploy them. The [requirements specification](requirements.md) defines observable behavior and acceptance criteria; the [PlantUML design pack](design/README.md) models that behavior. The [starter API and Compose instructions](../README.md) cover the current scaffold. The layout below also includes planned projects, migrations and CI.
 
+Phase 2 decisions are coordinated in the [ADR index](adr/README.md). The current checkout includes an initial Application-layer implementation for payment idempotency and settlement evidence/file validation. Those application ports still need database-backed Infrastructure implementations before they meet persistence, concurrency and deployment acceptance.
+
 ## 1. Repository layout
 
 ```text
