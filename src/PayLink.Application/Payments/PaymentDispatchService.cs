@@ -35,7 +35,7 @@ public sealed class PaymentDispatchService(
         if (!await store.TryMarkSentToBillerAsync(payment, dispatchRef, now, cancellationToken))
         {
             var reloaded = await store.FindForDispatchAsync(paymentReference, cancellationToken);
-            return reloaded?.StateKind ?? payment.StateKind;
+            return reloaded?.StateKind ?? PaymentStateKind.FundsHeld;
         }
 
         BillerDispatchOutcome outcome;
@@ -101,28 +101,36 @@ public sealed class PaymentDispatchService(
         var now = clock.GetUtcNow();
         var evidenceRef = $"STATUS-{payment.Reference}-{attemptNumber}";
 
+        bool persisted;
         switch (status.Kind)
         {
             case BillerDispatchOutcomeKind.Confirmed:
                 payment.Complete(status.ExternalReference, evidenceRef, commission: payment.Channel == PaymentChannel.RetailAgent ? decimal.Round(payment.Fee * 0.40m, 2, MidpointRounding.AwayFromZero) : 0.00m, now);
-                await store.TryApplyCompletionAsync(payment, status.ExternalReference, evidenceRef, now, cancellationToken);
-                await store.CompleteStatusCheckAttemptAsync(paymentReference, attemptNumber, cancelRemaining: true, cancellationToken);
+                persisted = await store.TryApplyCompletionAsync(payment, status.ExternalReference, evidenceRef, now, cancellationToken);
                 break;
 
             case BillerDispatchOutcomeKind.Refused:
                 var refusalReason = status.Reason ?? "Biller status confirmed definitive refusal.";
                 payment.FailAndRelease(refusalReason, evidenceRef, $"REL-{payment.Reference}", now);
-                await store.TryApplyRefusalAndReleaseAsync(payment, refusalReason, evidenceRef, $"REL-{payment.Reference}", now, cancellationToken);
-                await store.CompleteStatusCheckAttemptAsync(paymentReference, attemptNumber, cancelRemaining: true, cancellationToken);
+                persisted = await store.TryApplyRefusalAndReleaseAsync(payment, refusalReason, evidenceRef, $"REL-{payment.Reference}", now, cancellationToken);
                 break;
 
             default:
                 // Exhausting all 3 status checks is NEVER a refusal; payment stays Unknown with funds held.
                 await store.CompleteStatusCheckAttemptAsync(paymentReference, attemptNumber, cancelRemaining: false, cancellationToken);
-                break;
+                return payment.StateKind;
         }
 
-        return payment.StateKind;
+        // A rejected write leaves the current and remaining checks retryable unless another writer settled it.
+        var durableState = persisted
+            ? payment.StateKind
+            : await ReadPersistedStateAsync(paymentReference, PaymentStateKind.Unknown, cancellationToken);
+        if (durableState is PaymentStateKind.Completed or PaymentStateKind.Refunded or PaymentStateKind.Rejected)
+        {
+            await store.CompleteStatusCheckAttemptAsync(paymentReference, attemptNumber, cancelRemaining: true, cancellationToken);
+        }
+
+        return durableState;
     }
 
     public async Task<PaymentStateKind> HandlePendingDeadlineExpiredAsync(
@@ -141,8 +149,9 @@ public sealed class PaymentDispatchService(
         payment.MarkUnknown(reason, evidenceRef, now);
 
         var checks = BuildStatusSchedule(payment, now);
-        await store.TryMarkUnknownAndScheduleChecksAsync(payment, reason, evidenceRef, checks, now, cancellationToken);
-        return payment.StateKind;
+        return await store.TryMarkUnknownAndScheduleChecksAsync(payment, reason, evidenceRef, checks, now, cancellationToken)
+            ? payment.StateKind
+            : await ReadPersistedStateAsync(paymentReference, PaymentStateKind.SentToBiller, cancellationToken);
     }
 
     private async Task<PaymentStateKind> ApplyDispatchOutcomeAsync(
@@ -161,15 +170,17 @@ public sealed class PaymentDispatchService(
                     ? decimal.Round(payment.Fee * 0.40m, 2, MidpointRounding.AwayFromZero)
                     : 0.00m;
                 payment.Complete(outcome.ExternalReference, evidenceRef, commission, now);
-                await store.TryApplyCompletionAsync(payment, outcome.ExternalReference, evidenceRef, now, cancellationToken);
-                return payment.StateKind;
+                return await store.TryApplyCompletionAsync(payment, outcome.ExternalReference, evidenceRef, now, cancellationToken)
+                    ? payment.StateKind
+                    : await ReadPersistedStateAsync(payment.Reference, PaymentStateKind.SentToBiller, cancellationToken);
 
             case BillerDispatchOutcomeKind.Refused:
                 var reason = outcome.Reason ?? "Biller refused the payment.";
                 var releaseRef = $"REL-{payment.Reference}";
                 payment.FailAndRelease(reason, evidenceRef, releaseRef, now);
-                await store.TryApplyRefusalAndReleaseAsync(payment, reason, evidenceRef, releaseRef, now, cancellationToken);
-                return payment.StateKind;
+                return await store.TryApplyRefusalAndReleaseAsync(payment, reason, evidenceRef, releaseRef, now, cancellationToken)
+                    ? payment.StateKind
+                    : await ReadPersistedStateAsync(payment.Reference, PaymentStateKind.SentToBiller, cancellationToken);
 
             case BillerDispatchOutcomeKind.Pending:
                 // Accepted asynchronously (e.g., TopUpNet); keep SentToBiller and await signed callback.
@@ -179,10 +190,15 @@ public sealed class PaymentDispatchService(
                 var unknownReason = outcome.Reason ?? "Live biller outcome was ambiguous or timed out; funds remain held.";
                 payment.MarkUnknown(unknownReason, evidenceRef, now);
                 var checks = BuildStatusSchedule(payment, payment.FirstUncertainAtUtc ?? now);
-                await store.TryMarkUnknownAndScheduleChecksAsync(payment, unknownReason, evidenceRef, checks, now, cancellationToken);
-                return payment.StateKind;
+                return await store.TryMarkUnknownAndScheduleChecksAsync(payment, unknownReason, evidenceRef, checks, now, cancellationToken)
+                    ? payment.StateKind
+                    : await ReadPersistedStateAsync(payment.Reference, PaymentStateKind.SentToBiller, cancellationToken);
         }
     }
+
+    private async Task<PaymentStateKind> ReadPersistedStateAsync(
+        string paymentReference, PaymentStateKind fallback, CancellationToken cancellationToken)
+        => (await store.FindForDispatchAsync(paymentReference, cancellationToken))?.StateKind ?? fallback;
 
     private static IReadOnlyList<ScheduledStatusCheck> BuildStatusSchedule(Payment payment, DateTimeOffset firstUncertainUtc)
         => StatusCheckOffsets

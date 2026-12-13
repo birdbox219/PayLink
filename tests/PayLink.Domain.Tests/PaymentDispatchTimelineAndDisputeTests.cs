@@ -38,6 +38,33 @@ public sealed class PaymentDispatchTimelineAndDisputeTests
         Assert.Empty(harness.Store.ScheduledChecks);
     }
 
+    [Theory]
+    [InlineData(BillerDispatchOutcomeKind.Confirmed, PaymentStateKind.Completed)]
+    [InlineData(BillerDispatchOutcomeKind.Refused, PaymentStateKind.Refunded)]
+    public async Task UncommittedSettlementLeavesStatusChecksRetryable(
+        BillerDispatchOutcomeKind outcome, PaymentStateKind expectedState)
+    {
+        var clock = new TestClock(DateTimeOffset.Parse("2026-12-10T10:00:00Z"));
+        var harness = new PaymentTestHarness(clock, availableBalance: 500.00m);
+        var quote = await harness.Inquiry.InquireAsync(new BillInquiryCommand("cust-1", PaymentChannel.Direct, "electroco", "electricity", "MTR-100"));
+        var auth = await harness.Authorization.AuthorizeAsync(new AuthorizePaymentCommand("cust-1", PaymentChannel.Direct, "k-retry", quote.QuoteId, quote.Total, "EGP"));
+
+        harness.Gateway.NextPayOutcome = BillerDispatchOutcome.Unknown;
+        Assert.Equal(PaymentStateKind.Unknown, await harness.Dispatch.DispatchAsync(auth.PaymentReference));
+        harness.Gateway.NextStatusOutcome = new BillerDispatchOutcome(outcome, "EC-1");
+        harness.Store.RejectSettlementWrite = true;
+
+        Assert.Equal(PaymentStateKind.Unknown, await harness.Dispatch.RunStatusCheckAsync(auth.PaymentReference, 1));
+        Assert.Equal([1, 2, 3], harness.Store.ScheduledChecks.Select(check => check.AttemptNumber).ToArray());
+        Assert.Equal(quote.Total, harness.Store.HeldBalance);
+
+        harness.Store.RejectSettlementWrite = false;
+        Assert.Equal(expectedState, await harness.Dispatch.RunStatusCheckAsync(auth.PaymentReference, 1));
+        Assert.Empty(harness.Store.ScheduledChecks);
+        Assert.Equal(0.00m, harness.Store.HeldBalance);
+        Assert.Equal(1, harness.Gateway.PayCalls);
+    }
+
     [Fact]
     public async Task PendingTopUpNetDeadlineExpiryMovesToUnknownAndSchedulesChecks()
     {

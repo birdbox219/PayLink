@@ -217,6 +217,7 @@ internal sealed class InMemoryPaymentStore(decimal initialBalance)
     public decimal AvailableBalance { get; private set; } = initialBalance;
     public decimal HeldBalance { get; private set; }
     public int CommittedHolds { get; private set; }
+    public bool RejectSettlementWrite { get; set; }
     public int AttemptCount { get; private set; }
     public IReadOnlyList<ScheduledStatusCheck> ScheduledChecks => _checks;
 
@@ -276,13 +277,29 @@ internal sealed class InMemoryPaymentStore(decimal initialBalance)
     }
 
     public Task<Payment?> FindForDispatchAsync(string paymentReference, CancellationToken cancellationToken = default)
-        => Task.FromResult(_payments.GetValueOrDefault(paymentReference));
+    {
+        var payment = _payments.GetValueOrDefault(paymentReference);
+        if (payment is null || !RejectSettlementWrite)
+            return Task.FromResult(payment);
+
+        // Return a detached copy so a rejected write cannot change the persisted payment in this test.
+        return Task.FromResult<Payment?>(Payment.Rehydrate(
+            payment.Reference, payment.Version, payment.BusinessDate, payment.Channel, payment.PayerId,
+            payment.FundingWalletId, payment.BillerCode, payment.ServiceCode, payment.AccountReference,
+            payment.InvoiceId, payment.BillingPeriod, payment.QuoteId, payment.RecipientPhone,
+            payment.Principal, payment.Fee, payment.Total, payment.Commission, payment.Currency,
+            payment.PricingVersion, payment.RuleVersion, payment.ExternalReference, payment.FailureReason,
+            payment.CreatedAtUtc, payment.FirstUncertainAtUtc, payment.StateKind, payment.Transitions));
+    }
 
     public Task<bool> TryMarkSentToBillerAsync(Payment payment, string dispatchReference, DateTimeOffset atUtc, CancellationToken cancellationToken = default)
         => Task.FromResult(true);
 
     public Task<bool> TryApplyCompletionAsync(Payment payment, string? externalReference, string evidenceReference, DateTimeOffset atUtc, CancellationToken cancellationToken = default)
     {
+        if (RejectSettlementWrite)
+            return Task.FromResult(false);
+
         HeldBalance -= payment.Total;
         AvailableBalance += payment.Commission;
         return Task.FromResult(true);
@@ -290,6 +307,9 @@ internal sealed class InMemoryPaymentStore(decimal initialBalance)
 
     public Task<bool> TryApplyRefusalAndReleaseAsync(Payment payment, string reason, string evidenceReference, string releaseReference, DateTimeOffset atUtc, CancellationToken cancellationToken = default)
     {
+        if (RejectSettlementWrite)
+            return Task.FromResult(false);
+
         HeldBalance -= payment.Total;
         AvailableBalance += payment.Total;
         return Task.FromResult(true);
