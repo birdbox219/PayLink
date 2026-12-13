@@ -17,7 +17,48 @@ jobs:
       - run: dotnet restore PayLink.slnx
       - run: dotnet format PayLink.slnx --verify-no-changes --no-restore
       - run: dotnet build PayLink.slnx -c Release --no-restore
+      - name: Start and migrate disposable PostgreSQL
+        env:
+          Database__Host: 127.0.0.1
+          Database__Port: 55432
+        run: |
+          owner_password=$(openssl rand -hex 32)
+          api_password=$(openssl rand -hex 32)
+          echo "::add-mask::$owner_password"
+          echo "::add-mask::$api_password"
+          export POSTGRES_PASSWORD="$owner_password" PAYLINK_API_PASSWORD="$api_password"
+          docker run --detach --name paylink-test-db --publish 127.0.0.1:55432:5432 \
+            --env POSTGRES_DB=paylink --env POSTGRES_PASSWORD --env PAYLINK_API_PASSWORD \
+            --volume "$PWD/infra/postgres/01-api-role.sql:/docker-entrypoint-initdb.d/01-api-role.sql:ro" \
+            postgres:17-alpine
+          for attempt in {1..30}; do
+            if docker exec paylink-test-db pg_isready -h 127.0.0.1 -U postgres -d paylink; then break; fi
+            if [ "$attempt" = 30 ]; then docker logs paylink-test-db; exit 1; fi
+            sleep 2
+          done
+          owner_connection="Host=127.0.0.1;Port=55432;Database=paylink;Username=postgres;Password=$owner_password"
+          export Database__Password="$api_password"
+          dotnet tool install dotnet-ef --version 10.0.4 --tool-path "$RUNNER_TEMP/paylink-ef"
+          "$RUNNER_TEMP/paylink-ef/dotnet-ef" database update \
+            --project src/PayLink.Infrastructure --startup-project src/PayLink.Api \
+            --configuration Release --no-build --connection "$owner_connection"
+          printf 'PAYLINK_TEST_DB_OWNER=%s\nPAYLINK_TEST_DB_PORT=55432\nPAYLINK_TEST_DB_API_PASSWORD=%s\n' \
+            "$owner_connection" "$api_password" >> "$GITHUB_ENV"
       - run: dotnet test PayLink.slnx -c Release --no-build --logger trx --collect:"XPlat Code Coverage" --results-directory TestResults
+      - name: Ensure integration tests did not skip
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          reports = [ElementTree.parse(path) for path in Path('TestResults').rglob('*.trx')]
+          results = [result for report in reports for result in report.findall('.//{*}UnitTestResult')]
+          if not results:
+              raise SystemExit('No test results found.')
+          skipped = [result.get('testName') for result in results if result.get('outcome') == 'NotExecuted']
+          if skipped:
+              raise SystemExit('Unexpected skipped tests: ' + ', '.join(skipped))
+          PY
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
