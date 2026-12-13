@@ -78,16 +78,23 @@ public sealed class RabbitMqMessagingIntegrationTests
     {
         await using var container = new RabbitMqBuilder()
             .WithImage("rabbitmq:4-management-alpine")
+            .WithUsername("paylink")
+            .WithPassword("paylink_test")
             .Build();
         await container.StartAsync();
 
         var amqpUri = new Uri(container.GetConnectionString());
+        var userInfo = amqpUri.UserInfo.Split(':', 2);
         var rabbitOptions = new RabbitMqOptions
         {
             Host = amqpUri.Host,
             Port = amqpUri.Port,
-            Username = "guest",
-            Password = "guest",
+            Username = userInfo.Length > 0 && !string.IsNullOrEmpty(userInfo[0])
+                ? Uri.UnescapeDataString(userInfo[0])
+                : "paylink",
+            Password = userInfo.Length > 1 && !string.IsNullOrEmpty(userInfo[1])
+                ? Uri.UnescapeDataString(userInfo[1])
+                : "paylink_test",
             ConsumerRetryDelayMilliseconds = 200,
             MaxConsumerRetries = 2
         };
