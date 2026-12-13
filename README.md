@@ -2,6 +2,12 @@
 
 PayLink currently contains one ASP.NET Core **.NET 10** API (`src/PayLink.Api`) and PostgreSQL 17. Use any editor or operating system. Docker builds the API with the SDK image, so a host .NET SDK is needed only if you want to build or debug the project outside Docker.
 
+## Phase 2 status
+
+- The API supports registration, sessions, KYC, wallet and payment reads, biller catalog, and signed callback intake. Compose provides PostgreSQL 17 and three mock billers (TopUpNet is opt-in).
+- The payment state machine, fraud checks, dispatch/retry, reconciliation, and disputes are implemented in Domain/Application. Payment creation and the PostgreSQL hold/capture/release write path still need runtime wiring. Callback intake stores evidence; it does not settle a payment.
+- [GitHub Actions run 49091560925](https://github.com/birdbox219/PayLink/actions/runs/49091560925) passed **120 Domain/Application tests and 49 integration tests, zero skipped**. PostgreSQL migrations and database-backed tests ran on a fresh database in the test job. The separate Compose smoke check did not execute a payment. See the [Phase 2 checklist](tasks/phase-2.md) and [engineering report](docs/report/final-report.md).
+
 ## Quick start
 
 Use a machine with Docker running **Linux containers** and the `docker compose` command (v2 or newer). This can be your Windows, macOS or Linux workstation. **Docker on a VM or server?** Follow the [SSH runbook](docs/remote-development.md) to copy a revision, run Compose on that host and open the API from your workstation. The first build needs network access to pull images and NuGet packages.
@@ -55,7 +61,7 @@ scripts/tunnel.ps1      # open http://127.0.0.1:8080/health from this workstatio
 
 `scripts/deploy.sh` is the macOS/Linux equivalent, and `scripts/tunnel.ps1 -Stop` closes the tunnel. See the [script reference](docs/remote-development.md#scripts) for the flags and what each step does.
 
-[GitHub Actions](.github/workflows/ci-cd.yml) runs on pushes and pull requests using hosted Linux runners. `build-lint-test` verifies formatting, builds the .NET 10 solution and runs its domain tests with coverage. `docker-verify` builds the API image, starts PostgreSQL and checks readiness, system info and OpenAPI. Neither job depends on a developer VM or deploys to one.
+[GitHub Actions](.github/workflows/ci-cd.yml) runs on pushes and pull requests using hosted Linux runners. `build-lint-test` verifies formatting, builds the .NET 10 solution, migrates a disposable PostgreSQL 17 database, and runs the full test suite with coverage. It fails if any tests are skipped. `docker-verify` builds the API image, starts PostgreSQL and checks readiness, system info and OpenAPI. Neither job depends on a developer VM or deploys to one.
 
 The [solution guide](docs/project-structure-and-solution.md) describes the target architecture; see the [remaining Phase 1 tasks](tasks/phase-1-remaining.md) for outstanding work. Phase 2 decisions and current evidence are in the [ADR index](docs/adr/README.md), [pattern catalogue](docs/design/pattern-catalogue.md), and [quality-attribute analysis](docs/design/quality-attributes-analysis.md).
 
