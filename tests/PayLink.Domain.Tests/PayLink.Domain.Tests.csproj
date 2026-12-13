@@ -13,5 +13,6 @@
     <PackageReference Include="coverlet.collector" Version="6.0.4" PrivateAssets="all" />
     <ProjectReference Include="../../src/PayLink.Application/PayLink.Application.csproj" />
     <ProjectReference Include="../../src/PayLink.Domain/PayLink.Domain.csproj" />
+    <ProjectReference Include="../../src/PayLink.Application/PayLink.Application.csproj" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,8 @@ Open any `.puml` below in VS Code and run **PlantUML: Preview Current Diagram** 
 
 For the .NET project layout, module ownership and deployment topology, see the [project structure and solution](../project-structure-and-solution.md).
 
+Pattern rationale and quality-attribute analysis: [State and Chain of Responsibility](pattern-catalogue.md), [performance, availability and modifiability](quality-attributes-analysis.md). Coordinated architecture decisions are in [docs/adr](../adr/README.md).
+
 | Diagram | What to review | Requirements |
 |---|---|---|
 | [01 · Use cases](01-use-cases.puml) | Who initiates, funds, operates and receives each service. Lines show participation, not blanket access to staff APIs. | SRS §§1, 5–6 |

@@ -3,6 +3,8 @@
 **Design baseline · 21 November 2026**  
 This document specifies where PayLink's code belongs, how its components communicate, and how the team will build and deploy them. The [requirements specification](requirements.md) defines observable behavior and acceptance criteria; the [PlantUML design pack](design/README.md) models that behavior. The [starter API and Compose instructions](../README.md) cover the current scaffold. The layout below also includes planned projects, migrations and CI.
 
+Phase 2 decisions are coordinated in the [ADR index](adr/README.md). **As of 2026-12-13**, the API has registration, sessions, KYC, wallet/payment reads, biller catalog, and callback intake. The Domain/Application layer contains payment authorization, fraud checks, dispatch/retry, reconciliation, and disputes. The payment controller is read-only; payment creation, durable ledger writes and dispatch, and callback-to-settlement wiring remain open. The rest of this document describes the target design. See the [engineering report](report/final-report.md) for the evidence and release gaps.
+
 ## 1. Repository layout
 
 ```text
@@ -127,8 +129,8 @@ For the initial scaffold use `dotnet new sln -n PayLink --format slnx`. Target `
 
 | Gate | Required evidence |
 |---|---|
-| Phase 1 `build-lint-test` | On push/PR: restore pinned SDK/tools, verify formatting, build Release, run baseline Money tests (rounding and mismatched currencies). Publish test and coverage output. |
-| Phase 1 `docker-verify` | Build images, start a disposable Compose stack, wait for database migration and check API readiness, Swagger and each mock. Capture diagnostics on failure. Removing volumes is allowed only on the disposable CI stack. |
+| `build-lint-test` | On push/PR: verify formatting, build Release, start and migrate a disposable PostgreSQL 17 database, run the full test suite, and publish test and coverage output. A skip fails the job. The coverage threshold and prior-schema upgrade check are still open. |
+| `docker-verify` | Build and start a disposable Compose stack, then check API readiness, system info, and OpenAPI. Capture diagnostics on failure. This job does not run the migration suite, verify each mock, or perform a synthetic payment. |
 | Final verification | Run **both** test projects. Gate domain line coverage **above 70%**; a published summary alone is not a gate. Automate all eight hard cases in SRS §9, provider contract tests and deployment smoke checks. Record the §8 load-test results, including completed throughput. |
 | Local deployment from `main` | On the persistent local target, take a backup, apply compatible migrations, deploy identified image revisions and verify readiness plus a synthetic payment. Record deployed versions. A hosted CI smoke run is not this deployment. |
 | Rollback | Redeploy the previous compatible image set and recheck readiness and the existing payment reference. Keep data volumes. If schema changes prevent rollback, halt writes and follow the restore/reconciliation procedure before resuming dispatch. |
