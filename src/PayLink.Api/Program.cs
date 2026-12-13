@@ -4,13 +4,20 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using PayLink.Api.Health;
+using PayLink.Api.Messaging;
+using PayLink.Api.Notifications;
 using PayLink.Application.BillerCatalog;
 using PayLink.Application.BillerIntegration;
+using PayLink.Application.Events;
+using PayLink.Application.Notifications;
 using PayLink.Infrastructure.BillerIntegration;
 using PayLink.Infrastructure.BillerIntegration.AquaCo;
 using PayLink.Infrastructure.BillerIntegration.ElectroCo;
 using PayLink.Infrastructure.BillerIntegration.TopUpNet;
 using PayLink.Infrastructure.BillerCatalog;
+using PayLink.Infrastructure.Messaging;
+using PayLink.Infrastructure.Notifications;
+using PayLink.Infrastructure.Outbox;
 using PayLink.Infrastructure.Persistence;
 using System.Text;
 
@@ -42,6 +49,55 @@ builder.Services.AddDbContext<PayLinkDbContext>((services, options) =>
     options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>()));
 builder.Services.AddScoped<IBillerCatalog, PostgresBillerCatalog>();
 builder.Services.AddScoped<IBillerCallbackInbox, PostgresBillerCallbackInbox>();
+var notificationOptions = new NotificationOptions();
+builder.Configuration.GetSection(NotificationOptions.SectionName).Bind(notificationOptions);
+builder.Services.AddSingleton(notificationOptions);
+builder.Services.AddSingleton(notificationOptions.ToRetryPolicy());
+builder.Services.AddSingleton<INotificationTemplateRenderer, PaymentNotificationTemplates>();
+builder.Services.AddSingleton<MockSmsProvider>();
+builder.Services.AddSingleton<MockPushProvider>();
+builder.Services.AddSingleton<INotificationProvider>(services => services.GetRequiredService<MockSmsProvider>());
+builder.Services.AddSingleton<INotificationProvider>(services => services.GetRequiredService<MockPushProvider>());
+builder.Services.AddScoped<PostgresNotificationStore>();
+builder.Services.AddScoped<INotificationStore>(services => services.GetRequiredService<PostgresNotificationStore>());
+builder.Services.AddScoped<IDeliveryDestinationService>(services => services.GetRequiredService<PostgresNotificationStore>());
+builder.Services.AddScoped<INotificationService>(services => new NotificationService(
+    services.GetRequiredService<INotificationStore>(),
+    services.GetRequiredService<INotificationTemplateRenderer>(),
+    services.GetServices<INotificationProvider>(),
+    services.GetRequiredService<PayLink.Domain.Notifications.NotificationRetryPolicy>(),
+    services.GetRequiredService<TimeProvider>(),
+    TimeSpan.FromSeconds(notificationOptions.StaleSendingTimeoutSeconds)));
+builder.Services.AddHostedService<NotificationRetryWorker>();
+
+var outboxOptions = new OutboxOptions();
+builder.Configuration.GetSection(OutboxOptions.SectionName).Bind(outboxOptions);
+var rabbitMqOptions = new RabbitMqOptions();
+builder.Configuration.GetSection(RabbitMqOptions.SectionName).Bind(rabbitMqOptions);
+builder.Services.AddSingleton(outboxOptions);
+builder.Services.AddSingleton(rabbitMqOptions);
+builder.Services.AddSingleton<MessagingMetrics>();
+builder.Services.AddSingleton<RabbitMqConnectionProvider>();
+builder.Services.AddSingleton<IEventPublisher, RabbitMqEventPublisher>();
+builder.Services.AddSingleton<RabbitMqNotificationConsumerRunner>();
+builder.Services.AddScoped<PostgresOutboxStore>();
+builder.Services.AddScoped<IOutboxWriter>(services => services.GetRequiredService<PostgresOutboxStore>());
+builder.Services.AddScoped<IOutboxStore>(services => services.GetRequiredService<PostgresOutboxStore>());
+builder.Services.AddScoped<IConsumerInbox, PostgresConsumerInbox>();
+builder.Services.AddScoped(services => new OutboxPublisherProcessor(
+    services.GetRequiredService<IOutboxStore>(),
+    services.GetRequiredService<IEventPublisher>(),
+    services.GetRequiredService<TimeProvider>(),
+    TimeSpan.FromSeconds(Math.Max(1, outboxOptions.LeaseSeconds)),
+    TimeSpan.FromSeconds(Math.Max(1, outboxOptions.BaseRetrySeconds)),
+    TimeSpan.FromSeconds(Math.Max(1, outboxOptions.MaxRetrySeconds))));
+builder.Services.AddScoped(services => new PaymentOutcomeEventConsumer(
+    services.GetRequiredService<IConsumerInbox>(),
+    services.GetRequiredService<INotificationService>(),
+    services.GetRequiredService<TimeProvider>(),
+    rabbitMqOptions.MaxConsumerRetries));
+builder.Services.AddHostedService<OutboxPublisherWorker>();
+builder.Services.AddHostedService<RabbitMqNotificationConsumerWorker>();
 foreach (var (adapter, port) in new[] { ("ElectroCo", 5001), ("AquaCo", 5002), ("TopUpNet", 5003) })
 {
     builder.Services.AddHttpClient(adapter, client =>
