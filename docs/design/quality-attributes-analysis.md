@@ -1,5 +1,7 @@
 # PayLink quality attributes: performance, availability, and modifiability
 
+The runtime behaviors below are design targets unless the evidence notes say they were exercised through the running system.
+
 ## Performance
 
 Payment authorization (`PaymentAuthorizationService`) acquires the funding-wallet lock only long enough to validate the bound quote, fixed-invoice uniqueness, the Fraud `Chain of Responsibility`, and wallet funds, then commits `FundsHeld`, the hold journal, durable dispatch work, audit, and the `202 Accepted` response together. External biller calls (`PaymentDispatchService.DispatchAsync`) execute **after** commit and outside the wallet lock so slow providers (e.g., AquaCo at 2–4 s or ElectroCo timing out at 10 s) never block other wallet writes. Settlement matching uses indexed `paymentRef` lookups, a unique `(billerCode, fileId)` identity with SHA-256 verification, and in-memory deduplication of identical physical CSV rows before hitting Payment Processing.
@@ -20,4 +22,4 @@ The hexagonal modular monolith isolates changing concerns behind explicit ports 
 - **Biller Protocols (`Adapter` + `Factory`):** `IBillerGatewayPort` / `IBillerAdapter` isolates ElectroCo v1/v2, AquaCo XML, and TopUpNet signed callbacks behind protocol adapters (`NFR-04`).
 - **Broker Extraction:** `ReconciliationWorkerConsumer` wraps the exact same `SettlementFileReconciliationService -> PaymentEvidenceProcessor` pipeline behind an inbox port, allowing extraction from in-process execution to a RabbitMQ worker with zero changes to Payment Processing rules.
 
-**Evidence & gap:** All Domain and Application modules compile with zero dependencies on ASP.NET, EF Core, or HTTP (`45/45` unit tests passing, `87.59%` Domain line coverage in Release). Full `NFR-04` modifiability proof is completed by combining this core with the ElectroCo v2 adapter change diff and integration contract suite on `upstream/main`.
+**Evidence & gap:** All Domain and Application modules compile with zero dependencies on ASP.NET, EF Core, or HTTP ([GitHub Actions run 49091560925](https://github.com/birdbox219/PayLink/actions/runs/49091560925): 120 unit tests passed). The earlier 45-test slice measured 87.59% Domain line coverage; this is not the latest full-suite measurement. ElectroCo v1/v2 contract tests cover the adapter boundary, while HC-08 still needs a full payment through a newly registered provider.

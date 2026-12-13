@@ -35,9 +35,11 @@ See [Mahmoud's implementation checklist](phase-2-mahmoud.md), the [team handoff]
 ## Fatma Abdallah — Payment Processing, Fraud, Reconciliation, and Architecture
 
 - [ ] Build inquiry and expiring quotes, explicit price consent, customer and agent payments, original-response idempotency, fixed-invoice duplicate protection, and payment history.
-- [ ] Implement the payment state machine, durable dispatch and status checks, single-payment and daily limits, velocity, and account restrictions. Commit the hold before dispatch; leave funds held in `Unknown`; release once on proven refusal.
+- [x] Implement and unit-test the payment state machine, dispatch/status-check policy, and fraud/limit rules in Domain/Application.
+- [ ] Wire payment creation, the PostgreSQL hold/capture/release transaction, and durable dispatch/status checks. Prove the hold commits before dispatch, `Unknown` retains it, and a proven refusal releases it once.
 - [ ] Build the support payment timeline and discrepancy screens. Own optional support block/unblock and limit editing. Own the completed-payment dispute workflow if it ships, using Yehia's compensation interface. Own optional daily finance reporting.
-- [ ] Build settlement-file validation, matching, and discrepancy reporting. Run reconciliation inside the monolith first, then move it behind the broker. Route settlement evidence through Payment Processing; a discrepancy must not post money or overwrite a terminal state.
+- [x] Implement settlement-file validation, matching, and discrepancy rules in Domain/Application.
+- [ ] Wire reconciliation and callback evidence to Payment Processing in the running monolith, then verify the broker-backed path. Prove discrepancies do not post money or overwrite a terminal state.
 - [ ] Own **HC-01** (replay returns the original payment response) and **HC-07** (conflicting settlement evidence opens a discrepancy without a second debit). Preserve the **payment idempotency** TDD commit sequence. Document **State** and **Chain of Responsibility**.
 - [ ] Write the architecture-style and data-ownership ADRs and coordinate all three ADRs. Write the one-page analysis of performance, availability, and modifiability. Present a refused payment and show that the held funds were returned in the demo.
 - [ ] Assemble, edit, and export the **final PDF (maximum 15 pages)**. Include team roles, architecture, pattern catalogue, test and coverage results, pipeline, ElectroCo v2 evidence, deployment comparison, and AI lessons backed by prompt-log counts. Deliver the PDF to Mahmoud for submission and demonstrate a successful payment in the video.
@@ -47,7 +49,8 @@ See [Mahmoud's implementation checklist](phase-2-mahmoud.md), the [team handoff]
 **THIS IS ON LOCAL DEPLOYEMNT**
 
 - [ ] Build mock SMS and push receipts for successful and refused payments, templates, delivery status, independent retries, and deduplication. Own device/destination management and any optional email channel. Run notifications inside the monolith first, then move delivery behind the broker. Own the shared outbox publisher and broker setup.
-- [ ] Set up the API/PostgreSQL integration-test harness and an **above 70% domain line coverage** gate. Collect results for the eight hard cases, the **100 payments/sec for one minute** load test (accepted and completed throughput), provider isolation, audit links, and worker restart/replay.
+- [x] Run the API/PostgreSQL integration harness in CI against a disposable migrated database: 49 integration tests passed with zero skips in [GitHub Actions run 49091560925](https://github.com/birdbox219/PayLink/actions/runs/49091560925).
+- [ ] Enforce an **above 70% domain line coverage** gate. Collect results for the eight hard cases, the **100 payments/sec for one minute** load test (accepted and completed throughput), provider isolation, audit links, and worker restart/replay.
 - [ ] Own **HC-05** (four failed SMS attempts end in `Undelivered`; push is delivered once and payment stays completed). Preserve the **notification retry** TDD commit sequence.
 - [ ] Provide Dockerfiles for runnable components and one full-stack Compose setup. Make CI build, lint, run tests, report coverage, and build images on every push. Deploy from `main` to the team's local host, apply migrations, run health and synthetic-payment checks, and document rollback.
 - [ ] Own the two-command README and the one-page comparison of the local deployment with two cloud options, covering cost, scaling, and risk. Supply test, coverage, and deployment evidence for the PDF.
