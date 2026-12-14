@@ -15,11 +15,31 @@ services:
       timeout: 3s
       retries: 12
 
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-paylink}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-paylink}
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   paylink-api:
     build: .
     environment:
       Database__Host: postgres
       Database__Password: ${PAYLINK_API_PASSWORD:?Set PAYLINK_API_PASSWORD in .env}
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Port: 5672
+      RabbitMq__Username: ${RABBITMQ_USER:-paylink}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-paylink}
       Billers__ElectroCo__BaseUrl: http://electroco-mock:8080/
       Billers__ElectroCo__Version: ${ELECTROCO_API_VERSION:-1}
       Billers__ElectroCo__V2SigningSecret: ${ELECTROCO_V2_SIGNING_SECRET:-}
@@ -67,3 +87,4 @@ services:
 
 volumes:
   pgdata:
+  rabbitmqdata:
