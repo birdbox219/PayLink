@@ -614,6 +614,37 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.ToTable("posting_accounts", (string)null);
                 });
 
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.RecoveryTokenRow", b =>
+                {
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("TokenHash");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("recovery_tokens", (string)null);
+                });
+
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.AuditLogRow", b =>
                 {
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
@@ -694,6 +725,15 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("WalletId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.RecoveryTokenRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.ServiceRow", b =>
@@ -994,6 +1034,15 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("WalletId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.RecoveryTokenRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.ServiceRow", b =>
