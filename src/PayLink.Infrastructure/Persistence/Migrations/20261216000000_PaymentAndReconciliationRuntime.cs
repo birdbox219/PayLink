@@ -392,24 +392,25 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                 LANGUAGE plpgsql
                 SECURITY DEFINER
                 SET search_path = pg_catalog, pg_temp
-                AS $
+                AS $wallet_lock$
                 BEGIN
                     PERFORM 1 FROM public.wallets WHERE "Id" = p_wallet_id FOR UPDATE;
                     IF NOT FOUND THEN
                         RAISE EXCEPTION 'Wallet not found' USING ERRCODE = 'P0002';
                     END IF;
                 END;
-                $;
+                $wallet_lock$;
                 REVOKE ALL ON FUNCTION public.paylink_lock_wallet(uuid) FROM PUBLIC;
 
-                DO $
+                DO $role_grants$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'paylink_api') THEN
                         GRANT EXECUTE ON FUNCTION public.paylink_lock_wallet(uuid) TO paylink_api;
                         GRANT SELECT, INSERT, UPDATE ON payments, quotes, payment_retry_schedules, account_restrictions, reconciliation_runs, reconciliation_discrepancies, dispute_cases TO paylink_api;
                         GRANT SELECT, INSERT ON posting_accounts, journals, ledger_entries, idempotency_records, payment_state_transitions, payment_attempts, settlement_evidence_log TO paylink_api;
                     END IF;
-                END $$;
+                END;
+                $role_grants$;
                 """);
         }
 
