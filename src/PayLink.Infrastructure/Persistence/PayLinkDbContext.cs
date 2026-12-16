@@ -18,6 +18,7 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
     internal DbSet<WalletRow> Wallets => Set<WalletRow>();
     internal DbSet<SessionFamilyRow> SessionFamilies => Set<SessionFamilyRow>();
     internal DbSet<SessionRow> Sessions => Set<SessionRow>();
+    internal DbSet<RecoveryTokenRow> RecoveryTokens => Set<RecoveryTokenRow>();
     internal DbSet<KycRequestRow> KycRequests => Set<KycRequestRow>();
     internal DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
     internal DbSet<PostingAccountRow> PostingAccounts => Set<PostingAccountRow>();
@@ -128,6 +129,17 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
         sessions.HasOne<SessionFamilyRow>()
             .WithMany()
             .HasForeignKey(row => row.FamilyId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var recoveryTokens = modelBuilder.Entity<RecoveryTokenRow>();
+        recoveryTokens.ToTable("recovery_tokens").HasKey(row => row.TokenHash);
+        recoveryTokens.Property(row => row.TokenHash).HasMaxLength(64);
+        recoveryTokens.Property(row => row.Version).IsConcurrencyToken();
+        recoveryTokens.HasIndex(row => row.UserId);
+        recoveryTokens.HasIndex(row => row.ExpiresAt);
+        recoveryTokens.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.UserId)
             .OnDelete(DeleteBehavior.Restrict);
 
         var kycRequests = modelBuilder.Entity<KycRequestRow>();
@@ -360,7 +372,7 @@ internal sealed class UserRow
     public required string Name { get; init; }
     public required string NormalizedPhone { get; init; }
     public required string NormalizedEmail { get; init; }
-    public required string PasswordHash { get; init; }
+    public required string PasswordHash { get; set; }
     public required string Role { get; init; }
     public required string KycLevel { get; set; }
     public required string Status { get; init; }
@@ -396,6 +408,16 @@ internal sealed class SessionRow
     public DateTimeOffset? RetiredAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
     public Guid? ReplacedBySessionId { get; set; }
+    public long Version { get; set; }
+}
+
+internal sealed class RecoveryTokenRow
+{
+    public required string TokenHash { get; init; }
+    public Guid UserId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset ExpiresAt { get; init; }
+    public DateTimeOffset? UsedAt { get; set; }
     public long Version { get; set; }
 }
 
