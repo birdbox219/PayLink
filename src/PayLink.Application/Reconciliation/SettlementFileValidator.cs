@@ -73,7 +73,12 @@ public sealed class SettlementFileValidator
                 throw Invalid($"Row {rowNumber} has an invalid EGP principal.");
             var currency = fields[3].Trim();
             if (!string.Equals(currency, "EGP", StringComparison.Ordinal)) throw Invalid($"Row {rowNumber} uses an unsupported currency.");
-            if (!Enum.TryParse<SettlementOutcome>(fields[4].Trim(), true, out var outcome)) throw Invalid($"Row {rowNumber} has an unsupported outcome.");
+            var outcome = fields[4].Trim().ToLowerInvariant() switch
+            {
+                "paid" => SettlementOutcome.Paid,
+                "refused" => SettlementOutcome.Refused,
+                _ => throw Invalid($"Row {rowNumber} has an unsupported outcome.")
+            };
 
             total += principal; // Physical duplicate rows remain part of the signed control total.
             var row = new ValidatedSettlementRow(rowNumber, paymentRef, externalRef, principal, currency, outcome);
