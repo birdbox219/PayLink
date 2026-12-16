@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayLink.Application.BillerIntegration;
+using PayLink.Application.Reconciliation;
 using PayLink.Infrastructure.BillerIntegration.TopUpNet;
 
 namespace PayLink.Api.Controllers;
@@ -20,7 +21,10 @@ public sealed class BillerWebhookController(
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> Receive(string billerCode, CancellationToken cancellationToken)
+    public async Task<IActionResult> Receive(
+        string billerCode,
+        [FromServices] BillerCallbackSettlementBridge? settlementBridge,
+        CancellationToken cancellationToken)
     {
         if (!string.Equals(billerCode, "topupnet", StringComparison.OrdinalIgnoreCase))
         {
@@ -64,7 +68,20 @@ public sealed class BillerWebhookController(
         var evidence = new BillerCallbackEvidence("topupnet", parsed.EventId, parsed.PaymentReference,
             parsed.ExternalReference, parsed.Principal, parsed.Currency, parsed.Outcome == "success");
         var receipt = await inbox.RecordAsync(evidence, cancellationToken);
-        if (receipt != BillerCallbackReceipt.Received)
+        if (receipt == BillerCallbackReceipt.Received && settlementBridge is not null)
+        {
+            await settlementBridge.ApplyCallbackAsync(
+                new IncomingCallbackEvidence(
+                    evidence.BillerCode,
+                    evidence.EventId,
+                    evidence.PaymentReference,
+                    evidence.ExternalReference,
+                    evidence.Principal,
+                    evidence.Currency,
+                    evidence.Succeeded),
+                cancellationToken);
+        }
+        else if (receipt != BillerCallbackReceipt.Received)
         {
             logger.LogInformation("TopUpNet callback recorded as {Receipt}.", receipt);
         }
