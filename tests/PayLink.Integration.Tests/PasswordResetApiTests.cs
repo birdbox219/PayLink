@@ -722,6 +722,13 @@ public sealed partial class PasswordResetApiTests
             CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<LedgerEntryView>>([]);
 
+        public Task<LedgerEntriesPage> ListLedgerEntriesPageAsync(
+            Guid walletId,
+            LedgerCursor? afterCursor,
+            int limit,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new LedgerEntriesPage([], null, false));
+
         private static PasswordResetToken CloneToken(PasswordResetToken source) =>
             new(source.TokenHash, source.UserId, source.CreatedAt, source.ExpiresAt, source.UsedAt);
 

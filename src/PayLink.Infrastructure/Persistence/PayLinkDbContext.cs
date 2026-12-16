@@ -25,6 +25,7 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
     internal DbSet<JournalRow> Journals => Set<JournalRow>();
     internal DbSet<LedgerEntryRow> LedgerEntries => Set<LedgerEntryRow>();
     internal DbSet<PaymentRow> Payments => Set<PaymentRow>();
+    internal DbSet<TopUpRow> TopUps => Set<TopUpRow>();
     internal DbSet<QuoteRow> Quotes => Set<QuoteRow>();
     internal DbSet<IdempotencyRecordRow> IdempotencyRecords => Set<IdempotencyRecordRow>();
     internal DbSet<PaymentStateTransitionRow> PaymentStateTransitions => Set<PaymentStateTransitionRow>();
@@ -262,6 +263,34 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
         payments.HasOne<WalletRow>()
             .WithMany()
             .HasForeignKey(row => row.FundingWalletId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var topUps = modelBuilder.Entity<TopUpRow>();
+        topUps.ToTable("top_ups").HasKey(row => row.Id);
+        topUps.Property(row => row.Reference).HasMaxLength(64);
+        topUps.Property(row => row.Method).HasMaxLength(32);
+        topUps.Property(row => row.Amount).HasPrecision(18, 2);
+        topUps.Property(row => row.Currency).HasColumnType("character(3)").HasMaxLength(3);
+        topUps.Property(row => row.Status).HasMaxLength(32);
+        topUps.Property(row => row.GatewayRef).HasMaxLength(128);
+        topUps.HasIndex(row => row.Reference).IsUnique();
+        topUps.HasIndex(row => row.GatewayRef)
+            .IsUnique()
+            .HasFilter("\"GatewayRef\" IS NOT NULL");
+        topUps.HasIndex(row => row.JournalId)
+            .IsUnique()
+            .HasFilter("\"JournalId\" IS NOT NULL");
+        topUps.HasOne<WalletRow>()
+            .WithMany()
+            .HasForeignKey(row => row.TargetWalletId)
+            .OnDelete(DeleteBehavior.Restrict);
+        topUps.HasOne<WalletRow>()
+            .WithMany()
+            .HasForeignKey(row => row.SourceFloatId)
+            .OnDelete(DeleteBehavior.Restrict);
+        topUps.HasOne<JournalRow>()
+            .WithMany()
+            .HasForeignKey(row => row.JournalId)
             .OnDelete(DeleteBehavior.Restrict);
 
         var quotes = modelBuilder.Entity<QuoteRow>();
@@ -790,4 +819,19 @@ internal sealed class DisputeCaseRow
     public string? DecisionReason { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset? DecidedAtUtc { get; set; }
+}
+
+internal sealed class TopUpRow
+{
+    public Guid Id { get; init; }
+    public required string Reference { get; init; }
+    public Guid TargetWalletId { get; init; }
+    public Guid? SourceFloatId { get; init; }
+    public required string Method { get; init; }
+    public decimal Amount { get; init; }
+    public required string Currency { get; init; }
+    public required string Status { get; init; }
+    public string? GatewayRef { get; init; }
+    public Guid? JournalId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
 }

@@ -31,6 +31,18 @@ services:
       timeout: 5s
       retries: 12
 
+  db-migrator:
+    build: .
+    command: ["--migrate"]
+    environment:
+      Database__Host: postgres
+      Database__Username: postgres
+      Database__Password: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   paylink-api:
     build: .
     environment:
@@ -56,6 +68,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      db-migrator:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8080:8080"
 

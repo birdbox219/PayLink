@@ -34,11 +34,14 @@ public sealed class PostgresAgentProvisioningStore(PayLinkDbContext database) : 
             CreatedAt = account.CreatedAt
         };
 
+        var adminExistsInUsers = audit.ActorUserId != Guid.Empty
+            && await database.Users.AsNoTracking().AnyAsync(u => u.Id == audit.ActorUserId, cancellationToken);
+
         var auditRow = new AuditLogRow
         {
             Id = audit.AuditId,
-            ActorUserId = audit.ActorUserId,
-            ActorJob = null,
+            ActorUserId = adminExistsInUsers ? audit.ActorUserId : null,
+            ActorJob = adminExistsInUsers ? null : $"admin:{audit.ActorUserId:N}",
             EntityType = audit.EntityType,
             EntityRef = audit.EntityRef,
             CorrelationId = audit.CorrelationId,

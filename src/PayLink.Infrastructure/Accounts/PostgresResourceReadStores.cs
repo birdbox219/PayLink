@@ -28,24 +28,73 @@ public sealed class PostgresWalletReadStore(PayLinkDbContext database) : IWallet
         Guid walletId,
         CancellationToken cancellationToken)
     {
-        return await (
+        return await BaseLedgerQuery(walletId)
+            .OrderBy(item => item.PostedAt)
+            .ThenBy(item => item.JournalId)
+            .ThenBy(item => item.LineNo)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<LedgerEntriesPage> ListLedgerEntriesPageAsync(
+        Guid walletId,
+        LedgerCursor? afterCursor,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var rows = await BuildLedgerPageQuery(walletId, afterCursor)
+            .Take(limit + 1)
+            .ToListAsync(cancellationToken);
+
+        var hasMore = rows.Count > limit;
+        var items = hasMore ? rows.Take(limit).ToArray() : rows.ToArray();
+        var nextCursor = hasMore
+            ? new LedgerCursor(items[^1].PostedAt, items[^1].JournalId, items[^1].LineNo).Encode()
+            : null;
+
+        return new LedgerEntriesPage(items, nextCursor, hasMore);
+    }
+
+    internal IQueryable<LedgerEntryView> BuildLedgerPageQuery(Guid walletId, LedgerCursor? afterCursor)
+    {
+        var joined =
             from entry in database.LedgerEntries.AsNoTracking()
             join account in database.PostingAccounts.AsNoTracking() on entry.PostingAccountId equals account.Id
             join journal in database.Journals.AsNoTracking() on entry.JournalId equals journal.Id
             where account.WalletId == walletId
-            orderby journal.PostedAt, journal.Id, entry.LineNo
-            select new LedgerEntryView(
-                journal.Id,
-                entry.LineNo,
-                journal.EventReference,
-                journal.Kind,
-                account.Kind,
-                entry.SignedAmount,
-                journal.Currency,
-                journal.PaymentId,
-                journal.PostedAt))
-            .ToListAsync(cancellationToken);
+            select new { entry, account, journal };
+
+        if (afterCursor is not null)
+        {
+            var ts = afterCursor.TimestampUtc;
+            var jid = afterCursor.JournalId;
+            var jidText = jid.ToString("D");
+            var lineNo = afterCursor.LineNo;
+
+            joined = joined.Where(row =>
+                row.journal.PostedAt > ts
+                || (row.journal.PostedAt == ts
+                    && (string.Compare(row.journal.Id.ToString(), jidText) > 0
+                        || (row.journal.Id == jid && row.entry.LineNo > lineNo))));
+        }
+
+        return joined
+            .OrderBy(row => row.journal.PostedAt)
+            .ThenBy(row => row.journal.Id)
+            .ThenBy(row => row.entry.LineNo)
+            .Select(row => new LedgerEntryView(
+                row.journal.Id,
+                row.entry.LineNo,
+                row.journal.EventReference,
+                row.journal.Kind,
+                row.account.Kind,
+                row.entry.SignedAmount,
+                row.journal.Currency,
+                row.journal.PaymentId,
+                row.journal.PostedAt));
     }
+
+    private IQueryable<LedgerEntryView> BaseLedgerQuery(Guid walletId) =>
+        BuildLedgerPageQuery(walletId, null);
 
     private async Task<WalletSummary> BuildSummaryAsync(WalletRow wallet, CancellationToken cancellationToken)
     {
