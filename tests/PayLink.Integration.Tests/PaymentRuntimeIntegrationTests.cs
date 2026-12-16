@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using PayLink.Api.Controllers;
@@ -154,7 +155,7 @@ public sealed class PaymentRuntimeIntegrationTests
         Assert.Equal("352.50", walletBeforeDispatch.GetProperty("heldBalance").GetString());
 
         // 3. Run durable dispatch cycle -> Completed & captured
-        var worker = app.Services.GetRequiredService<PaymentDispatchWorker>();
+        var worker = app.Services.GetServices<IHostedService>().OfType<PaymentDispatchWorker>().Single();
         await worker.RunCycleAsync(CancellationToken.None);
 
         var paymentAfter = await client.GetFromJsonAsync<JsonElement>($"/api/payments/{paymentRef}");
@@ -227,7 +228,7 @@ public sealed class PaymentRuntimeIntegrationTests
         var paymentRef = (await payResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reference").GetString()!;
 
         // 2. Dispatch refusal -> Failed -> Refunded, full hold returned
-        var worker = app.Services.GetRequiredService<PaymentDispatchWorker>();
+        var worker = app.Services.GetServices<IHostedService>().OfType<PaymentDispatchWorker>().Single();
         await worker.RunCycleAsync(CancellationToken.None);
 
         var walletAfterRefusal = await client.GetFromJsonAsync<JsonElement>("/api/wallets/me");
