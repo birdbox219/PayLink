@@ -26,6 +26,13 @@ using Xunit;
 
 namespace PayLink.Integration.Tests;
 
+// Other API fixtures start hosted workers against the shared disposable database.
+[CollectionDefinition("Payment runtime database", DisableParallelization = true)]
+public sealed class PaymentRuntimeDatabaseCollection
+{
+}
+
+[Collection("Payment runtime database")]
 public sealed class PaymentRuntimeIntegrationTests
 {
     private const string Issuer = "paylink-payment-runtime-tests";
@@ -314,8 +321,9 @@ public sealed class PaymentRuntimeIntegrationTests
         // Support sees timeline & resolves discrepancy without mutating money
         var supportId = Guid.NewGuid();
         client.DefaultRequestHeaders.Authorization = Bearer(supportId, "Support");
-        var timeline = await client.GetFromJsonAsync<JsonElement>($"/api/support/payments/{paymentRef}/timeline");
-        Assert.Equal("Refunded", timeline.GetProperty("state").GetString());
+        var timeline = await client.GetFromJsonAsync<PaymentTimelineView>($"/api/support/payments/{paymentRef}/timeline");
+        Assert.NotNull(timeline);
+        Assert.Equal(PayLink.Domain.Payments.PaymentStateKind.Refunded, timeline.State);
         var conflictKey = $"electroco:{paymentRef}:terminal-outcome";
         using var resolveResp = await client.PostAsJsonAsync(
             $"/api/support/discrepancies/{Uri.EscapeDataString(conflictKey)}/resolution",
