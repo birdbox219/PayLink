@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -27,9 +29,11 @@ public sealed class PostgresPaymentAuthorizationStore(
         ArgumentNullException.ThrowIfNull(create);
 
         await using var tx = await database.Database.BeginTransactionAsync(cancellationToken);
-        var scopeKey = $"{scope.ActorId}\0{scope.Operation}\0{scope.Key}";
+        // Hash the structured tuple locally; PostgreSQL text cannot carry NUL delimiters.
+        var scopeBytes = JsonSerializer.SerializeToUtf8Bytes(new[] { scope.ActorId, scope.Operation, scope.Key });
+        var scopeLockId = BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(scopeBytes));
         await database.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(('x' || substr(md5({scopeKey}), 1, 16))::bit(64)::bigint);",
+            $"SELECT pg_advisory_xact_lock({scopeLockId});",
             cancellationToken);
 
         var existing = await database.IdempotencyRecords.AsNoTracking()
