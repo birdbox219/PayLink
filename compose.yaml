@@ -46,6 +46,10 @@ services:
       Billers__AquaCo__BaseUrl: http://aquaco-mock:8080/
       Billers__TopUpNet__BaseUrl: http://topupnet-mock:8080/
       Billers__TopUpNet__SigningSecret: ${TOPUPNET_SIGNING_SECRET:-}
+
+      Settlement__SigningKeys__electroco: ${ELECTROCO_SETTLEMENT_SIGNING_KEY:-}
+      Settlement__SigningKeys__aquaco: ${AQUACO_SETTLEMENT_SIGNING_KEY:-}
+      Settlement__SigningKeys__topupnet: ${TOPUPNET_SETTLEMENT_SIGNING_KEY:-}
       Authentication__Issuer: ${PAYLINK_AUTH_ISSUER:-}
       Authentication__Audience: ${PAYLINK_AUTH_AUDIENCE:-}
       Authentication__SigningKey: ${PAYLINK_AUTH_SIGNING_KEY:-}
