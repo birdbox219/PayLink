@@ -62,13 +62,16 @@ public sealed class ResourceAuthorizationApiTests
         Assert.Equal(HttpStatusCode.OK, walletResponse.StatusCode);
         var walletJson = await walletResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(walletA, walletJson.GetProperty("walletId").GetGuid());
-        Assert.Equal("500.00", walletJson.GetProperty("availableBalance").GetString());
+        Assert.Equal("500.00", walletJson.GetProperty("available").GetString());
+        Assert.Equal("0.00", walletJson.GetProperty("held").GetString());
+        Assert.Equal("EGP", walletJson.GetProperty("currency").GetString());
 
         using var myLedgerResponse = await client.GetAsync("/api/wallets/me/ledger");
         Assert.Equal(HttpStatusCode.OK, myLedgerResponse.StatusCode);
-        var myLedger = await myLedgerResponse.Content.ReadFromJsonAsync<JsonElement[]>();
-        var ownEntry = Assert.Single(myLedger!);
-        Assert.Equal("TOPUP-A1", ownEntry.GetProperty("eventReference").GetString());
+        var myLedgerPage = await myLedgerResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var ownEntries = myLedgerPage.GetProperty("items").EnumerateArray().ToArray();
+        var ownEntry = Assert.Single(ownEntries);
+        Assert.Equal("TOPUP-A1", ownEntry.GetProperty("reference").GetString());
 
         using var ownWalletLedger = await client.GetAsync($"/api/wallets/{walletA}/ledger");
         Assert.Equal(HttpStatusCode.OK, ownWalletLedger.StatusCode);
@@ -367,6 +370,32 @@ public sealed class ResourceAuthorizationApiTests
             Guid walletId,
             CancellationToken cancellationToken) =>
             Task.FromResult(ledgerByWallet.GetValueOrDefault(walletId) ?? []);
+
+        public Task<LedgerEntriesPage> ListLedgerEntriesPageAsync(
+            Guid walletId,
+            LedgerCursor? afterCursor,
+            int limit,
+            CancellationToken cancellationToken)
+        {
+            var ordered = (ledgerByWallet.GetValueOrDefault(walletId) ?? [])
+                .OrderBy(e => e.PostedAt)
+                .ThenBy(e => e.JournalId)
+                .ThenBy(e => e.LineNo)
+                .Where(e => afterCursor is null
+                    || e.PostedAt > afterCursor.TimestampUtc
+                    || (e.PostedAt == afterCursor.TimestampUtc
+                        && (e.JournalId.CompareTo(afterCursor.JournalId) > 0
+                            || (e.JournalId == afterCursor.JournalId && e.LineNo > afterCursor.LineNo))))
+                .Take(limit + 1)
+                .ToList();
+
+            var hasMore = ordered.Count > limit;
+            var items = hasMore ? ordered.Take(limit).ToArray() : ordered.ToArray();
+            var nextCursor = hasMore
+                ? new LedgerCursor(items[^1].PostedAt, items[^1].JournalId, items[^1].LineNo).Encode()
+                : null;
+            return Task.FromResult(new LedgerEntriesPage(items, nextCursor, hasMore));
+        }
 
         public Task<IReadOnlyList<PaymentSummaryView>> ListPaymentsByOwnerAsync(
             Guid ownerId,

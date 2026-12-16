@@ -24,6 +24,9 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
     internal DbSet<JournalRow> Journals => Set<JournalRow>();
     internal DbSet<LedgerEntryRow> LedgerEntries => Set<LedgerEntryRow>();
     internal DbSet<PaymentRow> Payments => Set<PaymentRow>();
+    internal DbSet<TopUpRow> TopUps => Set<TopUpRow>();
+    internal DbSet<IdempotencyRecordRow> IdempotencyRecords => Set<IdempotencyRecordRow>();
+    internal DbSet<AccountRestrictionRow> AccountRestrictions => Set<AccountRestrictionRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -223,6 +226,57 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
         payments.HasOne<WalletRow>()
             .WithMany()
             .HasForeignKey(row => row.FundingWalletId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var topUps = modelBuilder.Entity<TopUpRow>();
+        topUps.ToTable("top_ups").HasKey(row => row.Id);
+        topUps.Property(row => row.Reference).HasMaxLength(64);
+        topUps.Property(row => row.Method).HasMaxLength(32);
+        topUps.Property(row => row.Amount).HasPrecision(18, 2);
+        topUps.Property(row => row.Currency).HasColumnType("character(3)").HasMaxLength(3);
+        topUps.Property(row => row.Status).HasMaxLength(32);
+        topUps.Property(row => row.GatewayRef).HasMaxLength(128);
+        topUps.HasIndex(row => row.Reference).IsUnique();
+        topUps.HasIndex(row => row.GatewayRef)
+            .IsUnique()
+            .HasFilter("\"GatewayRef\" IS NOT NULL");
+        topUps.HasIndex(row => row.JournalId)
+            .IsUnique()
+            .HasFilter("\"JournalId\" IS NOT NULL");
+        topUps.HasOne<WalletRow>()
+            .WithMany()
+            .HasForeignKey(row => row.TargetWalletId)
+            .OnDelete(DeleteBehavior.Restrict);
+        topUps.HasOne<WalletRow>()
+            .WithMany()
+            .HasForeignKey(row => row.SourceFloatId)
+            .OnDelete(DeleteBehavior.Restrict);
+        topUps.HasOne<JournalRow>()
+            .WithMany()
+            .HasForeignKey(row => row.JournalId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var idempotency = modelBuilder.Entity<IdempotencyRecordRow>();
+        idempotency.ToTable("idempotency_records").HasKey(row => row.Id);
+        idempotency.Property(row => row.Operation).HasMaxLength(64);
+        idempotency.Property(row => row.Key).HasMaxLength(128);
+        idempotency.Property(row => row.IntentHash).HasMaxLength(64);
+        idempotency.Property(row => row.ResourceRef).HasMaxLength(128);
+        idempotency.Property(row => row.ResponseBody).HasColumnType("jsonb");
+        idempotency.HasIndex(row => new { row.ActorId, row.Operation, row.Key }).IsUnique();
+        idempotency.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.ActorId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var restrictions = modelBuilder.Entity<AccountRestrictionRow>();
+        restrictions.ToTable("account_restrictions").HasKey(row => row.Id);
+        restrictions.Property(row => row.Type).HasMaxLength(32);
+        restrictions.Property(row => row.Reason).HasMaxLength(500);
+        restrictions.HasIndex(row => new { row.UserId, row.ClearedAt, row.EndAt });
+        restrictions.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.UserId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 
@@ -471,4 +525,43 @@ internal sealed class PaymentRow
     public decimal Fee { get; init; }
     public decimal Total { get; init; }
     public decimal Commission { get; init; }
+}
+
+internal sealed class TopUpRow
+{
+    public Guid Id { get; init; }
+    public required string Reference { get; init; }
+    public Guid TargetWalletId { get; init; }
+    public Guid? SourceFloatId { get; init; }
+    public required string Method { get; init; }
+    public decimal Amount { get; init; }
+    public required string Currency { get; init; }
+    public required string Status { get; init; }
+    public string? GatewayRef { get; init; }
+    public Guid? JournalId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+internal sealed class IdempotencyRecordRow
+{
+    public Guid Id { get; init; }
+    public Guid ActorId { get; init; }
+    public required string Operation { get; init; }
+    public required string Key { get; init; }
+    public required string IntentHash { get; init; }
+    public string? ResourceRef { get; init; }
+    public int ResponseStatus { get; init; }
+    public required string ResponseBody { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+internal sealed class AccountRestrictionRow
+{
+    public Guid Id { get; init; }
+    public Guid UserId { get; init; }
+    public required string Type { get; init; }
+    public string? Reason { get; init; }
+    public DateTimeOffset StartAt { get; init; }
+    public DateTimeOffset? EndAt { get; init; }
+    public DateTimeOffset? ClearedAt { get; init; }
 }

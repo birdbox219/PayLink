@@ -57,6 +57,8 @@ builder.Services.AddSingleton<IRefreshTokenGenerator, RefreshTokenGenerator>();
 builder.Services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
 builder.Services.AddScoped<IAccountRegistrationStore, PostgresAccountRegistrationStore>();
 builder.Services.AddScoped<ICustomerRegistrationService, CustomerRegistrationService>();
+builder.Services.AddScoped<IAgentProvisioningStore, PostgresAgentProvisioningStore>();
+builder.Services.AddScoped<IAgentProvisioningService, AgentProvisioningService>();
 builder.Services.AddScoped<IAuthSessionStore, PostgresAuthSessionStore>();
 builder.Services.AddScoped<IAuthSessionService, AuthSessionService>();
 builder.Services.AddScoped<IKycUpgradeStore, PostgresKycUpgradeStore>();
@@ -65,6 +67,9 @@ builder.Services.AddScoped<IWalletReadStore, PostgresWalletReadStore>();
 builder.Services.AddScoped<IPaymentReadStore, PostgresPaymentReadStore>();
 builder.Services.AddScoped<IAuditReadStore, PostgresAuditReadStore>();
 builder.Services.AddScoped<IResourceReadService, ResourceReadService>();
+builder.Services.AddSingleton<ISimulatedCardGateway, SimulatedCardGateway>();
+builder.Services.AddScoped<IWalletTopUpStore, PostgresWalletTopUpStore>();
+builder.Services.AddScoped<IWalletTopUpService, WalletTopUpService>();
 builder.Services.AddScoped<IBillerCatalog, PostgresBillerCatalog>();
 builder.Services.AddScoped<IBillerCallbackInbox, PostgresBillerCallbackInbox>();
 var notificationOptions = new NotificationOptions();
@@ -150,21 +155,30 @@ builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
         Host = builder.Configuration["Database:Host"] ?? "postgres",
         Port = builder.Configuration.GetValue("Database:Port", 5432),
         Database = "paylink",
-        Username = "paylink_api",
+        Username = builder.Configuration["Database:Username"] ?? "paylink_api",
         Password = builder.Configuration["Database:Password"]
             ?? throw new InvalidOperationException("Database:Password is required."),
         Timeout = 3,
-        CommandTimeout = 3
+        CommandTimeout = 30
     };
     return NpgsqlDataSource.Create(connection.ConnectionString);
 });
 builder.Services.AddHealthChecks().AddCheck<PostgresReadiness>("postgres");
 
 var app = builder.Build();
+if (args.Contains("--migrate", StringComparer.Ordinal))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<PayLinkDbContext>();
+    await db.Database.MigrateAsync();
+    return;
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapOpenApi();
+app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "PayLink API v1"));
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
 app.MapHealthChecks("/health");
