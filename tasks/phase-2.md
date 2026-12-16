@@ -13,7 +13,7 @@ Each feature owner delivers implementation, tests, migrations for their tables, 
 - [ ] Build balanced, append-only journals and expose hold, capture, and release to Payment Processing. Link postings to audit records and implement the ledger-integrity check. Own the wallet side of completed-payment compensation if that feature ships.
 - [ ] Implement configurable fixed, percentage, tiered, and promotional fees, plus agent commission and exact EGP arithmetic. Own fee configuration and its optional admin editor.
 - [ ] Own `clients/paylink/`: build the React + TypeScript app shell, sign-in, wallet funding/history, catalog, inquiry, quote review, confirmation, payment status and receipts, agent cash-in, and agent bill-sale screens. Integrate Mahmoud's catalog admin screen and Fatma's support screens. Test the full flow with the real API.
-- [ ] Package the mobile client with Capacitor as specified in the team design. Test reconnect/resume: recover a payment by reference or retry the original intent with the same key, and clearly distinguish funds held from funds paid.
+
 - [ ] Own **HC-04** (two payments race for the same wallet). Preserve the **wallet reservation** TDD commit sequence and document the **Strategy** pattern.
 
 
