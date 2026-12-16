@@ -49,7 +49,18 @@ public sealed class PaymentDispatchWorker(
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            await RunCycleAsync(stoppingToken);
+            try
+            {
+                await RunCycleAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "Payment dispatch cycle failed; will retry on next poll.");
+            }
 
             try
             {
@@ -68,51 +79,40 @@ public sealed class PaymentDispatchWorker(
 
     public async Task RunCycleAsync(CancellationToken cancellationToken)
     {
-        try
+        using var scope = scopeFactory.CreateScope();
+        var dispatchStore = scope.ServiceProvider.GetRequiredService<PostgresPaymentDispatchStore>();
+        var dispatchService = scope.ServiceProvider.GetRequiredService<PaymentDispatchService>();
+
+        var processed = new HashSet<string>(StringComparer.Ordinal);
+        while (signal.TryDequeue(out var signaledRef) && signaledRef is not null)
         {
-            using var scope = scopeFactory.CreateScope();
-            var dispatchStore = scope.ServiceProvider.GetRequiredService<PostgresPaymentDispatchStore>();
-            var dispatchService = scope.ServiceProvider.GetRequiredService<PaymentDispatchService>();
-
-            var processed = new HashSet<string>(StringComparer.Ordinal);
-            while (signal.TryDequeue(out var signaledRef) && signaledRef is not null)
+            if (processed.Add(signaledRef))
             {
-                if (processed.Add(signaledRef))
-                {
-                    await dispatchService.DispatchAsync(signaledRef, cancellationToken);
-                }
-            }
-
-            var pendingRefs = await dispatchStore.ListPendingDispatchesAsync(options.BatchSize, cancellationToken);
-            foreach (var paymentRef in pendingRefs)
-            {
-                if (processed.Add(paymentRef))
-                {
-                    await dispatchService.DispatchAsync(paymentRef, cancellationToken);
-                }
-            }
-
-            var now = clock.GetUtcNow();
-            var dueChecks = await dispatchStore.ListDueStatusChecksAsync(now, options.BatchSize, cancellationToken);
-            foreach (var (paymentRef, attemptNo) in dueChecks)
-            {
-                await dispatchService.RunStatusCheckAsync(paymentRef, attemptNo, cancellationToken);
-            }
-
-            var callbackCutoff = now - TimeSpan.FromMinutes(Math.Max(1, options.PendingCallbackTimeoutMinutes));
-            var overduePending = await dispatchStore.ListOverduePendingCallbacksAsync(callbackCutoff, options.BatchSize, cancellationToken);
-            foreach (var paymentRef in overduePending)
-            {
-                await dispatchService.HandlePendingDeadlineExpiredAsync(paymentRef, cancellationToken);
+                await dispatchService.DispatchAsync(signaledRef, cancellationToken);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        var pendingRefs = await dispatchStore.ListPendingDispatchesAsync(options.BatchSize, cancellationToken);
+        foreach (var paymentRef in pendingRefs)
         {
-            // Graceful shutdown.
+            if (processed.Add(paymentRef))
+            {
+                await dispatchService.DispatchAsync(paymentRef, cancellationToken);
+            }
         }
-        catch (Exception exception)
+
+        var now = clock.GetUtcNow();
+        var dueChecks = await dispatchStore.ListDueStatusChecksAsync(now, options.BatchSize, cancellationToken);
+        foreach (var (paymentRef, attemptNo) in dueChecks)
         {
-            logger.LogWarning(exception, "Payment dispatch cycle failed; will retry on next poll.");
+            await dispatchService.RunStatusCheckAsync(paymentRef, attemptNo, cancellationToken);
+        }
+
+        var callbackCutoff = now - TimeSpan.FromMinutes(Math.Max(1, options.PendingCallbackTimeoutMinutes));
+        var overduePending = await dispatchStore.ListOverduePendingCallbacksAsync(callbackCutoff, options.BatchSize, cancellationToken);
+        foreach (var paymentRef in overduePending)
+        {
+            await dispatchService.HandlePendingDeadlineExpiredAsync(paymentRef, cancellationToken);
         }
     }
 }
