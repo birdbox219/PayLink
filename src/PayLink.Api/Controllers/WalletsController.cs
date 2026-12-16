@@ -227,8 +227,8 @@ public sealed record WalletResponse(
     Guid WalletId,
     Guid OwnerId,
     string Currency,
-    string Available,
-    string Held,
+    string AvailableBalance,
+    string HeldBalance,
     DateTimeOffset CreatedAt)
 {
     internal static WalletResponse From(WalletSummary wallet) =>

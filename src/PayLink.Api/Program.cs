@@ -7,11 +7,14 @@ using PayLink.Api.Auth;
 using PayLink.Api.Health;
 using PayLink.Api.Messaging;
 using PayLink.Api.Notifications;
+using PayLink.Api.Payments;
 using PayLink.Application.Accounts;
 using PayLink.Application.BillerCatalog;
 using PayLink.Application.BillerIntegration;
 using PayLink.Application.Events;
 using PayLink.Application.Notifications;
+using PayLink.Application.Payments;
+using PayLink.Application.Reconciliation;
 using PayLink.Infrastructure.Accounts;
 using PayLink.Infrastructure.BillerIntegration;
 using PayLink.Infrastructure.BillerIntegration.AquaCo;
@@ -21,7 +24,9 @@ using PayLink.Infrastructure.BillerCatalog;
 using PayLink.Infrastructure.Messaging;
 using PayLink.Infrastructure.Notifications;
 using PayLink.Infrastructure.Outbox;
+using PayLink.Infrastructure.Payments;
 using PayLink.Infrastructure.Persistence;
+using PayLink.Infrastructure.Reconciliation;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -61,6 +66,9 @@ builder.Services.AddScoped<IAgentProvisioningStore, PostgresAgentProvisioningSto
 builder.Services.AddScoped<IAgentProvisioningService, AgentProvisioningService>();
 builder.Services.AddScoped<IAuthSessionStore, PostgresAuthSessionStore>();
 builder.Services.AddScoped<IAuthSessionService, AuthSessionService>();
+builder.Services.AddScoped<IPasswordResetStore, PostgresPasswordResetStore>();
+builder.Services.AddSingleton<IPasswordResetNotifier, NotificationProviderPasswordResetNotifier>();
+builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IKycUpgradeStore, PostgresKycUpgradeStore>();
 builder.Services.AddScoped<IKycUpgradeService, KycUpgradeService>();
 builder.Services.AddScoped<IWalletReadStore, PostgresWalletReadStore>();
@@ -121,6 +129,45 @@ builder.Services.AddScoped(services => new PaymentOutcomeEventConsumer(
     rabbitMqOptions.MaxConsumerRetries));
 builder.Services.AddHostedService<OutboxPublisherWorker>();
 builder.Services.AddHostedService<RabbitMqNotificationConsumerWorker>();
+
+builder.Services.AddSingleton(services =>
+{
+    var options = new PaymentWorkerOptions();
+    services.GetRequiredService<IConfiguration>().GetSection(PaymentWorkerOptions.SectionName).Bind(options);
+    return options;
+});
+builder.Services.AddSingleton<PaymentDispatchSignal>();
+builder.Services.AddScoped<IServiceCatalogReader, PostgresServiceCatalogReader>();
+builder.Services.AddScoped<IPricingRuleReader, SrsPricingRuleReader>();
+builder.Services.AddScoped<IBillerGatewayPort, AdapterBillerGatewayPort>();
+builder.Services.AddScoped<IQuoteStore, PostgresQuoteStore>();
+builder.Services.AddScoped<PostgresPaymentAuthorizationStore>();
+builder.Services.AddScoped<IPaymentIdempotencyStore>(services => services.GetRequiredService<PostgresPaymentAuthorizationStore>());
+builder.Services.AddScoped<IPaymentAuthorizationUnitOfWork>(services => services.GetRequiredService<PostgresPaymentAuthorizationStore>());
+builder.Services.AddScoped<IdempotentPaymentCreator>();
+builder.Services.AddScoped<BillInquiryService>();
+builder.Services.AddScoped<PaymentAuthorizationService>();
+builder.Services.AddScoped<PostgresPaymentDispatchStore>();
+builder.Services.AddScoped<IPaymentDispatchStore>(services => services.GetRequiredService<PostgresPaymentDispatchStore>());
+builder.Services.AddScoped<PaymentDispatchService>();
+builder.Services.AddScoped<PostgresPaymentTimelineAndDisputeStore>();
+builder.Services.AddScoped<IPaymentTimelineReader>(services => services.GetRequiredService<PostgresPaymentTimelineAndDisputeStore>());
+builder.Services.AddScoped<IDisputeCaseStore>(services => services.GetRequiredService<PostgresPaymentTimelineAndDisputeStore>());
+builder.Services.AddScoped<IPaymentCompensationPort, UnsupportedPaymentCompensationPort>();
+builder.Services.AddScoped<PaymentTimelineAndDisputeService>();
+builder.Services.AddScoped<PostgresReconciliationStores>();
+builder.Services.AddScoped<IPaymentSettlementStore>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddScoped<ISettlementRunStore>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddScoped<IPaymentAbsenceQuery>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddScoped<IDiscrepancyCaseStore>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddScoped<IReconciliationConsumerInbox>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddSingleton<SettlementFileValidator>();
+builder.Services.AddScoped<PaymentEvidenceProcessor>();
+builder.Services.AddScoped<BillerCallbackSettlementBridge>();
+builder.Services.AddScoped<DiscrepancyResolutionService>();
+builder.Services.AddScoped<SettlementFileReconciliationService>();
+builder.Services.AddScoped<ReconciliationWorkerConsumer>();
+builder.Services.AddHostedService<PaymentDispatchWorker>();
 foreach (var (adapter, port) in new[] { ("ElectroCo", 5001), ("AquaCo", 5002), ("TopUpNet", 5003) })
 {
     builder.Services.AddHttpClient(adapter, client =>

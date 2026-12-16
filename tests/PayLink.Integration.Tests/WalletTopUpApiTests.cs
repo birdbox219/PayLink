@@ -68,8 +68,8 @@ public sealed class WalletTopUpApiTests
         using var walletResponse = await client.GetAsync("/api/wallets/me");
         Assert.Equal(HttpStatusCode.OK, walletResponse.StatusCode);
         var walletJson = await walletResponse.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("500.00", walletJson.GetProperty("available").GetString());
-        Assert.Equal("0.00", walletJson.GetProperty("held").GetString());
+        Assert.Equal("500.00", walletJson.GetProperty("availableBalance").GetString());
+        Assert.Equal("0.00", walletJson.GetProperty("heldBalance").GetString());
 
         // Owner lookup succeeds; another owner receives 403; unknown ref receives 404
         using var ownLookup = await client.GetAsync($"/api/wallets/me/topups/{reference}");
@@ -124,7 +124,7 @@ public sealed class WalletTopUpApiTests
         Assert.Empty(store.Journals);
         using var walletResp = await client.GetAsync("/api/wallets/me");
         var walletJson = await walletResp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("0.00", walletJson.GetProperty("available").GetString());
+        Assert.Equal("0.00", walletJson.GetProperty("availableBalance").GetString());
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed class WalletTopUpApiTests
         // Wallet Available remains 300.00
         using var walletResp = await client.GetAsync("/api/wallets/me");
         var walletJson = await walletResp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("300.00", walletJson.GetProperty("available").GetString());
+        Assert.Equal("300.00", walletJson.GetProperty("availableBalance").GetString());
     }
 
     [Fact]
@@ -298,11 +298,11 @@ public sealed class WalletTopUpApiTests
 
         // Verify balances: agent 300.00, customer 200.00
         using var agentWallet = await client.GetAsync("/api/wallets/me");
-        Assert.Equal("300.00", (await agentWallet.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("available").GetString());
+        Assert.Equal("300.00", (await agentWallet.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("availableBalance").GetString());
 
         client.DefaultRequestHeaders.Authorization = Bearer(customerId, "Customer");
         using var customerWallet = await client.GetAsync("/api/wallets/me");
-        Assert.Equal("200.00", (await customerWallet.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("available").GetString());
+        Assert.Equal("200.00", (await customerWallet.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("availableBalance").GetString());
     }
 
     [PostgresFact]

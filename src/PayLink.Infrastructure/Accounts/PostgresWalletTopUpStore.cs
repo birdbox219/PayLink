@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PayLink.Application.Accounts;
 using PayLink.Domain.Accounts;
+using PayLink.Infrastructure.Payments;
 using PayLink.Infrastructure.Persistence;
 
 namespace PayLink.Infrastructure.Accounts;
@@ -15,18 +16,19 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
         string key,
         CancellationToken cancellationToken)
     {
+        var actorIdText = actorId.ToString("D");
         var row = await database.IdempotencyRecords.AsNoTracking()
             .SingleOrDefaultAsync(
-                item => item.ActorId == actorId && item.Operation == operation && item.Key == key,
+                item => item.ActorId == actorIdText && item.Operation == operation && item.IdempotencyKey == key,
                 cancellationToken);
 
         return row is null
             ? null
             : new TopUpIdempotencyRecord(
-                row.IntentHash,
-                row.ResponseStatus,
+                row.IntentFingerprint,
+                row.StatusCode,
                 row.ResponseBody,
-                row.ResourceRef);
+                string.IsNullOrEmpty(row.PaymentReference) ? null : row.PaymentReference);
     }
 
     public async Task<TopUpInitiatorState?> GetInitiatorStateAsync(
@@ -132,18 +134,15 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
             CreatedAt = request.OccurredAtUtc
         });
 
-        database.IdempotencyRecords.Add(new IdempotencyRecordRow
-        {
-            Id = Guid.NewGuid(),
-            ActorId = request.ActorUserId,
-            Operation = WalletTopUpService.CardTopUpOperation,
-            Key = request.IdempotencyKey,
-            IntentHash = request.IntentHash,
-            ResourceRef = request.Status == TopUpStatus.Confirmed ? request.Reference : null,
-            ResponseStatus = request.ResponseStatus,
-            ResponseBody = responseBody,
-            CreatedAt = request.OccurredAtUtc
-        });
+        database.IdempotencyRecords.Add(BuildIdempotencyRow(
+            request.ActorUserId,
+            WalletTopUpService.CardTopUpOperation,
+            request.IdempotencyKey,
+            request.IntentHash,
+            request.ResponseStatus,
+            request.Status == TopUpStatus.Confirmed ? request.Reference : null,
+            responseBody,
+            request.OccurredAtUtc));
 
         if (request.Status == TopUpStatus.Confirmed)
         {
@@ -304,18 +303,15 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
             CreatedAt = request.OccurredAtUtc
         });
 
-        database.IdempotencyRecords.Add(new IdempotencyRecordRow
-        {
-            Id = Guid.NewGuid(),
-            ActorId = request.AgentUserId,
-            Operation = WalletTopUpService.AgentCashInOperation,
-            Key = request.IdempotencyKey,
-            IntentHash = request.IntentHash,
-            ResourceRef = request.Reference,
-            ResponseStatus = 201,
-            ResponseBody = responseBody,
-            CreatedAt = request.OccurredAtUtc
-        });
+        database.IdempotencyRecords.Add(BuildIdempotencyRow(
+            request.AgentUserId,
+            WalletTopUpService.AgentCashInOperation,
+            request.IdempotencyKey,
+            request.IntentHash,
+            statusCode: 201,
+            request.Reference,
+            responseBody,
+            request.OccurredAtUtc));
 
         database.AuditLogs.Add(new AuditLogRow
         {
@@ -391,20 +387,41 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
         await database.AccountRestrictions.AsNoTracking()
             .AnyAsync(
                 row => row.UserId == userId
-                    && row.ClearedAt == null
-                    && row.StartAt <= nowUtc
-                    && (row.EndAt == null || nowUtc < row.EndAt.Value),
+                    && row.RevokedAtUtc == null
+                    && (row.ExpiresAtUtc == null || nowUtc < row.ExpiresAtUtc.Value),
                 cancellationToken);
 
     private async Task LockWalletsInOrderAsync(IReadOnlyList<Guid> walletIds, CancellationToken cancellationToken)
     {
         foreach (var walletId in walletIds.Distinct().OrderBy(id => id))
         {
-            await database.Database.ExecuteSqlInterpolatedAsync(
-                $"""SELECT "Id" FROM wallets WHERE "Id" = {walletId} FOR UPDATE""",
-                cancellationToken);
+            await PostgresLedgerHelper.LockWalletAsync(database, walletId, cancellationToken);
         }
     }
+
+    private static IdempotencyRecordRow BuildIdempotencyRow(
+        Guid actorId,
+        string operation,
+        string key,
+        string intentHash,
+        int statusCode,
+        string? topUpReference,
+        string responseBody,
+        DateTimeOffset createdAtUtc) =>
+        new()
+        {
+            ActorId = actorId.ToString("D"),
+            Operation = operation,
+            IdempotencyKey = key,
+            IntentFingerprint = intentHash,
+            StatusCode = statusCode,
+            PaymentReference = topUpReference ?? string.Empty,
+            Location = statusCode == 201 && !string.IsNullOrWhiteSpace(topUpReference)
+                ? $"/api/wallets/topups/{topUpReference}"
+                : string.Empty,
+            ResponseBody = responseBody,
+            CreatedAtUtc = createdAtUtc
+        };
 
     private async Task<decimal> ComputeAvailableBalanceAsync(Guid walletId, CancellationToken cancellationToken)
     {

@@ -62,8 +62,8 @@ public sealed class ResourceAuthorizationApiTests
         Assert.Equal(HttpStatusCode.OK, walletResponse.StatusCode);
         var walletJson = await walletResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(walletA, walletJson.GetProperty("walletId").GetGuid());
-        Assert.Equal("500.00", walletJson.GetProperty("available").GetString());
-        Assert.Equal("0.00", walletJson.GetProperty("held").GetString());
+        Assert.Equal("500.00", walletJson.GetProperty("availableBalance").GetString());
+        Assert.Equal("0.00", walletJson.GetProperty("heldBalance").GetString());
         Assert.Equal("EGP", walletJson.GetProperty("currency").GetString());
 
         using var myLedgerResponse = await client.GetAsync("/api/wallets/me/ledger");

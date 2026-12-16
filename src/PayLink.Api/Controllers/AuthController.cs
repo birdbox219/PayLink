@@ -11,7 +11,8 @@ namespace PayLink.Api.Controllers;
 [Route("api/auth")]
 public sealed class AuthController(
     ICustomerRegistrationService registrationService,
-    IAuthSessionService sessionService) : ControllerBase
+    IAuthSessionService sessionService,
+    IPasswordResetService passwordResetService) : ControllerBase
 {
     [HttpPost("register")]
     [AllowAnonymous]
@@ -119,6 +120,87 @@ public sealed class AuthController(
         };
     }
 
+    [HttpPost("password-reset/requests")]
+    [AllowAnonymous]
+    [ProducesResponseType<PasswordResetRequestedResponse>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> RequestPasswordReset(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PasswordResetRequestPayload? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await passwordResetService.RequestResetAsync(
+            new RequestPasswordResetCommand(
+                Address: request?.Address,
+                Identifier: request?.Identifier,
+                Email: request?.Email,
+                Phone: request?.Phone),
+            cancellationToken);
+
+        return result.Status switch
+        {
+            RequestPasswordResetStatus.Accepted => StatusCode(
+                StatusCodes.Status202Accepted,
+                new PasswordResetRequestedResponse(result.Message ?? PasswordResetService.AcceptedMessage)),
+
+            _ => Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: result.ErrorMessage ?? "Invalid password reset request.",
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = result.ErrorCode ?? "validation_failed",
+                    ["errors"] = result.FieldErrors
+                })
+        };
+    }
+
+    [HttpPost("password-reset/confirm")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ConfirmPasswordReset(
+        ConfirmPasswordResetRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await passwordResetService.ConfirmResetAsync(
+            new ConfirmPasswordResetCommand(
+                Token: request.Token,
+                NewPassword: request.NewPassword,
+                CorrelationId: HttpContext.TraceIdentifier),
+            cancellationToken);
+
+        return result.Status switch
+        {
+            ConfirmPasswordResetStatus.Confirmed => NoContent(),
+
+            ConfirmPasswordResetStatus.Unauthorized => Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: result.ErrorMessage ?? "Invalid or expired password reset token.",
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = result.ErrorCode ?? "invalid_reset_token"
+                }),
+
+            ConfirmPasswordResetStatus.Forbidden => Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: result.ErrorMessage ?? "Account is not active.",
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = result.ErrorCode ?? "account_suspended"
+                }),
+
+            _ => Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: result.ErrorMessage ?? "Invalid password reset confirmation request.",
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = result.ErrorCode ?? "validation_failed",
+                    ["errors"] = result.FieldErrors
+                })
+        };
+    }
+
     private IActionResult MapAuthResult(AuthResult result) =>
         result.Status switch
         {
@@ -166,6 +248,19 @@ public sealed record RefreshRequest(string RefreshToken);
 
 /// <summary>Logout payload identifying the session via refresh token.</summary>
 public sealed record LogoutRequest(string? RefreshToken = null);
+
+/// <summary>Password recovery request accepting an address (email or phone).</summary>
+public sealed record PasswordResetRequestPayload(
+    string? Address = null,
+    string? Identifier = null,
+    string? Email = null,
+    string? Phone = null);
+
+/// <summary>Password recovery confirmation payload with single-use token and new password.</summary>
+public sealed record ConfirmPasswordResetRequest(string? Token = null, string? NewPassword = null);
+
+/// <summary>Enumeration-safe acceptance response for password recovery requests.</summary>
+public sealed record PasswordResetRequestedResponse(string Message);
 
 /// <summary>Short-lived access token and rotating refresh credential issued on login or refresh.</summary>
 public sealed record AuthTokenResponse(

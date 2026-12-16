@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayLink.Application.Accounts;
@@ -9,7 +8,7 @@ namespace PayLink.Api.Controllers;
 [ApiController]
 [Authorize(Roles = "Admin")]
 [Route("api/admin/agents")]
-public sealed class AdminAgentsController(IAgentProvisioningService agentService) : ControllerBase
+public sealed class AdminAgentsController(IAgentProvisioningService agentProvisioning) : ControllerBase
 {
     [HttpPost]
     [ProducesResponseType<ProvisionAgentResponse>(StatusCodes.Status201Created)]
@@ -21,16 +20,14 @@ public sealed class AdminAgentsController(IAgentProvisioningService agentService
         ProvisionAgentRequest request,
         CancellationToken cancellationToken)
     {
-        var rawActor = User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value;
-        if (string.IsNullOrWhiteSpace(rawActor))
+        if (!AccountsKycController.TryGetActorId(User, out var adminUserId))
         {
             return Forbid();
         }
 
-        _ = Guid.TryParse(rawActor, out var adminActorId);
-        var result = await agentService.ProvisionAsync(
+        var result = await agentProvisioning.ProvisionAsync(
             new ProvisionAgentCommand(
-                AdminActorId: adminActorId,
+                AdminUserId: adminUserId,
                 Name: request.Name,
                 Email: request.Email,
                 Phone: request.Phone,
@@ -40,16 +37,24 @@ public sealed class AdminAgentsController(IAgentProvisioningService agentService
 
         return result.Status switch
         {
-            RegisterCustomerStatus.Created => StatusCode(
+            ProvisionAgentStatus.Created => StatusCode(
                 StatusCodes.Status201Created,
                 ProvisionAgentResponse.From(result.Agent!)),
 
-            RegisterCustomerStatus.DuplicateIdentity => Problem(
+            ProvisionAgentStatus.DuplicateIdentity => Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: result.ErrorMessage ?? "Account already exists.",
                 extensions: new Dictionary<string, object?>
                 {
                     ["code"] = result.ErrorCode ?? "duplicate_identity"
+                }),
+
+            ProvisionAgentStatus.Forbidden => Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: result.ErrorMessage ?? "Admin authorization is required.",
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = result.ErrorCode ?? "forbidden"
                 }),
 
             _ => Problem(
@@ -64,22 +69,22 @@ public sealed class AdminAgentsController(IAgentProvisioningService agentService
     }
 }
 
-/// <summary>Verified synthetic agent provisioning payload.</summary>
+/// <summary>Admin payload for provisioning a verified synthetic shop agent and empty EGP float wallet.</summary>
 public sealed record ProvisionAgentRequest(string Name, string Email, string Phone, string Password);
 
-/// <summary>Provisioned Verified agent account and initial empty EGP float wallet.</summary>
+/// <summary>Provisioned Verified Active agent and initial empty EGP float wallet.</summary>
 public sealed record ProvisionAgentResponse(
     Guid UserId,
     string Name,
     string Email,
     string Phone,
     string Role,
-    string KycTier,
+    string KycLevel,
     string Status,
-    ProvisionAgentWalletResponse Wallet,
+    RegisterWalletResponse Wallet,
     DateTimeOffset CreatedAt)
 {
-    internal static ProvisionAgentResponse From(RegisteredCustomer agent) =>
+    internal static ProvisionAgentResponse From(ProvisionedAgent agent) =>
         new(
             agent.UserId,
             agent.Name,
@@ -88,17 +93,10 @@ public sealed record ProvisionAgentResponse(
             agent.Role,
             agent.KycLevel,
             agent.Status,
-            new ProvisionAgentWalletResponse(
+            new RegisterWalletResponse(
                 agent.WalletId,
                 agent.Currency,
                 agent.AvailableBalance.ToString("F2", CultureInfo.InvariantCulture),
                 agent.HeldBalance.ToString("F2", CultureInfo.InvariantCulture)),
             agent.CreatedAt);
 }
-
-/// <summary>Empty EGP float wallet provisioned for an agent.</summary>
-public sealed record ProvisionAgentWalletResponse(
-    Guid WalletId,
-    string Currency,
-    string Available,
-    string Held);
