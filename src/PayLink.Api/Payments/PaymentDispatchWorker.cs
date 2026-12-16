@@ -1,102 +1,118 @@
+using System.Threading.Channels;
 using PayLink.Application.Payments;
 using PayLink.Infrastructure.Payments;
 
 namespace PayLink.Api.Payments;
 
+public sealed class PaymentWorkerOptions
+{
+    public const string SectionName = "Payments";
+
+    public bool EnableBackgroundWorker { get; set; } = true;
+    public int PollIntervalSeconds { get; set; } = 2;
+    public int BatchSize { get; set; } = 25;
+    public int PendingCallbackTimeoutMinutes { get; set; } = 15;
+}
+
 public sealed class PaymentDispatchSignal
 {
-    private readonly SemaphoreSlim _signal = new(0, int.MaxValue);
+    private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
 
-    public void Notify()
+    public void Enqueue(string paymentReference)
     {
-        if (_signal.CurrentCount < 32)
+        if (!string.IsNullOrWhiteSpace(paymentReference))
         {
-            _signal.Release();
+            _queue.Writer.TryWrite(paymentReference);
         }
     }
 
-    public async Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _signal.WaitAsync(timeout, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Normal shutdown.
-        }
-    }
+    public bool TryDequeue(out string? paymentReference) => _queue.Reader.TryRead(out paymentReference);
+    public ValueTask<bool> WaitToReadAsync(CancellationToken cancellationToken) => _queue.Reader.WaitToReadAsync(cancellationToken);
 }
 
 public sealed class PaymentDispatchWorker(
     IServiceScopeFactory scopeFactory,
     PaymentDispatchSignal signal,
-    IConfiguration configuration,
+    PaymentWorkerOptions options,
     TimeProvider clock,
     ILogger<PaymentDispatchWorker> logger) : BackgroundService
 {
-    private readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(
-        Math.Max(100, configuration.GetValue("Payments:DispatchPollIntervalMs", 1000)));
-    private readonly bool _enabled = configuration.GetValue("Payments:EnableDispatchWorker", true);
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_enabled)
+        if (!options.EnableBackgroundWorker)
         {
-            logger.LogInformation("Payment dispatch worker is disabled via configuration.");
             return;
         }
+
+        var interval = TimeSpan.FromSeconds(Math.Max(1, options.PollIntervalSeconds));
+        using var timer = new PeriodicTimer(interval);
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await RunBatchAsync(stoppingToken);
+                await RunCycleAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                logger.LogWarning(ex, "Payment dispatch cycle failed; retrying after poll interval.");
+                logger.LogWarning(exception, "Payment dispatch cycle failed; will retry on next poll.");
             }
 
-            await signal.WaitAsync(_pollInterval, stoppingToken);
+            try
+            {
+                using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                var timerTask = timer.WaitForNextTickAsync(delayCts.Token).AsTask();
+                var signalTask = signal.WaitToReadAsync(delayCts.Token).AsTask();
+                await Task.WhenAny(timerTask, signalTask);
+                delayCts.Cancel();
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
         }
     }
 
-    internal async Task<int> RunBatchAsync(CancellationToken cancellationToken)
+    public async Task RunCycleAsync(CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
         var dispatchStore = scope.ServiceProvider.GetRequiredService<PostgresPaymentDispatchStore>();
         var dispatchService = scope.ServiceProvider.GetRequiredService<PaymentDispatchService>();
-        var processed = 0;
+
+        var processed = new HashSet<string>(StringComparer.Ordinal);
+        while (signal.TryDequeue(out var signaledRef) && signaledRef is not null)
+        {
+            if (processed.Add(signaledRef))
+            {
+                await dispatchService.DispatchAsync(signaledRef, cancellationToken);
+            }
+        }
+
+        var pendingRefs = await dispatchStore.ListPendingDispatchesAsync(options.BatchSize, cancellationToken);
+        foreach (var paymentRef in pendingRefs)
+        {
+            if (processed.Add(paymentRef))
+            {
+                await dispatchService.DispatchAsync(paymentRef, cancellationToken);
+            }
+        }
 
         var now = clock.GetUtcNow();
-        var claimed = await dispatchStore.ClaimPendingDispatchesAsync(
-            batchSize: 10,
-            nowUtc: now,
-            leaseDuration: TimeSpan.FromSeconds(30),
-            cancellationToken: cancellationToken);
-
-        foreach (var paymentReference in claimed)
+        var dueChecks = await dispatchStore.ListDueStatusChecksAsync(now, options.BatchSize, cancellationToken);
+        foreach (var (paymentRef, attemptNo) in dueChecks)
         {
-            await dispatchService.DispatchAsync(paymentReference, cancellationToken);
-            processed++;
+            await dispatchService.RunStatusCheckAsync(paymentRef, attemptNo, cancellationToken);
         }
 
-        var dueChecks = await dispatchStore.GetDueStatusChecksAsync(
-            batchSize: 10,
-            nowUtc: now,
-            cancellationToken: cancellationToken);
-
-        foreach (var check in dueChecks)
+        var callbackCutoff = now - TimeSpan.FromMinutes(Math.Max(1, options.PendingCallbackTimeoutMinutes));
+        var overduePending = await dispatchStore.ListOverduePendingCallbacksAsync(callbackCutoff, options.BatchSize, cancellationToken);
+        foreach (var paymentRef in overduePending)
         {
-            await dispatchService.RunStatusCheckAsync(check.PaymentReference, check.AttemptNumber, cancellationToken);
-            processed++;
+            await dispatchService.HandlePendingDeadlineExpiredAsync(paymentRef, cancellationToken);
         }
-
-        return processed;
     }
 }

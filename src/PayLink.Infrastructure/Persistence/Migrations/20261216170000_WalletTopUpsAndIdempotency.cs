@@ -12,54 +12,6 @@ namespace PayLink.Infrastructure.Persistence.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
-                name: "account_restrictions",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uuid", nullable: false),
-                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
-                    Type = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
-                    Reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
-                    StartAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    EndAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    ClearedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_account_restrictions", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_account_restrictions_users_UserId",
-                        column: x => x.UserId,
-                        principalTable: "users",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "idempotency_records",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uuid", nullable: false),
-                    ActorId = table.Column<Guid>(type: "uuid", nullable: false),
-                    Operation = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    Key = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
-                    IntentHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    ResourceRef = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: true),
-                    ResponseStatus = table.Column<int>(type: "integer", nullable: false),
-                    ResponseBody = table.Column<string>(type: "jsonb", nullable: false),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_idempotency_records", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_idempotency_records_users_ActorId",
-                        column: x => x.ActorId,
-                        principalTable: "users",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
-                });
-
-            migrationBuilder.CreateTable(
                 name: "top_ups",
                 columns: table => new
                 {
@@ -99,17 +51,6 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_account_restrictions_UserId_ClearedAt_EndAt",
-                table: "account_restrictions",
-                columns: new[] { "UserId", "ClearedAt", "EndAt" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_idempotency_records_ActorId_Operation_Key",
-                table: "idempotency_records",
-                columns: new[] { "ActorId", "Operation", "Key" },
-                unique: true);
-
-            migrationBuilder.CreateIndex(
                 name: "IX_top_ups_GatewayRef",
                 table: "top_ups",
                 column: "GatewayRef",
@@ -143,9 +84,7 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                 DO $$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'paylink_api') THEN
-                        GRANT INSERT ON posting_accounts, journals, ledger_entries TO paylink_api;
-                        GRANT SELECT, INSERT ON top_ups, idempotency_records TO paylink_api;
-                        GRANT SELECT ON account_restrictions TO paylink_api;
+                        GRANT SELECT, INSERT ON top_ups TO paylink_api;
                     END IF;
                 END $$;
                 """);
@@ -154,12 +93,6 @@ namespace PayLink.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "account_restrictions");
-
-            migrationBuilder.DropTable(
-                name: "idempotency_records");
-
             migrationBuilder.DropTable(
                 name: "top_ups");
         }

@@ -28,30 +28,34 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<DateTimeOffset?>("ClearedAt")
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTimeOffset?>("EndAt")
+                    b.Property<Guid?>("CreatedByActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Reason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<DateTimeOffset>("StartAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Type")
+                    b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "ClearedAt", "EndAt");
+                    b.HasIndex("UserId", "Kind", "RevokedAtUtc");
 
                     b.ToTable("account_restrictions", (string)null);
                 });
@@ -306,48 +310,113 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.ToTable("delivery_destinations", (string)null);
                 });
 
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.IdempotencyRecordRow", b =>
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.DisputeCaseRow", b =>
                 {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("ActorId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("IntentHash")
-                        .IsRequired()
+                    b.Property<string>("DisputeId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<string>("Key")
+                    b.Property<string>("CashReturnStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DecidedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedByActorId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("PaymentReference")
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
-                    b.Property<string>("Operation")
+                    b.Property<string>("Reason")
                         .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("RefundAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("RefundReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("RequestedByActorId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("DisputeId");
+
+                    b.HasIndex("PaymentReference");
+
+                    b.ToTable("dispute_cases", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.IdempotencyRecordRow", b =>
+                {
+                    b.Property<string>("ActorId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Operation")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<string>("ResourceRef")
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IntentFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("PaymentReference")
+                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
                     b.Property<string>("ResponseBody")
                         .IsRequired()
-                        .HasColumnType("jsonb");
+                        .HasColumnType("text");
 
-                    b.Property<int>("ResponseStatus")
+                    b.Property<int>("StatusCode")
                         .HasColumnType("integer");
 
-                    b.HasKey("Id");
+                    b.HasKey("ActorId", "Operation", "IdempotencyKey");
 
-                    b.HasIndex("ActorId", "Operation", "Key")
-                        .IsUnique();
+                    b.HasIndex("PaymentReference");
 
                     b.ToTable("idempotency_records", (string)null);
                 });
@@ -590,6 +659,65 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentAttemptRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AttemptedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FundingWalletId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PaymentReference")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FundingWalletId", "AttemptedAtUtc");
+
+                    b.ToTable("payment_attempts", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentRetryScheduleRow", b =>
+                {
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("BillerCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("DueAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("PaymentReference", "AttemptNumber");
+
+                    b.HasIndex("Status", "DueAtUtc");
+
+                    b.ToTable("payment_retry_schedules", (string)null);
+                });
+
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -597,21 +725,15 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("AccountReference")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasDefaultValue("");
+                        .HasColumnType("character varying(128)");
 
                     b.Property<Guid?>("AgentId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("BillerCode")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasDefaultValue("");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("BillingPeriod")
                         .HasMaxLength(64)
@@ -631,6 +753,13 @@ namespace PayLink.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasDefaultValue("EGP");
 
                     b.Property<string>("ExternalReference")
                         .HasMaxLength(128)
@@ -658,22 +787,16 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("PricingVersion")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasDefaultValue("");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<decimal>("Principal")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
                     b.Property<string>("QuoteId")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasDefaultValue("");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("RecipientPhone")
                         .HasMaxLength(32)
@@ -685,18 +808,12 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(128)");
 
                     b.Property<string>("RuleVersion")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasDefaultValue("");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("ServiceCode")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasDefaultValue("");
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("State")
                         .IsRequired()
@@ -718,11 +835,11 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.HasIndex("Reference")
                         .IsUnique();
 
-                    b.HasIndex("BillerCode", "State", "CreatedAt");
-
                     b.HasIndex("FundingWalletId", "BusinessDate");
 
                     b.HasIndex("PayerId", "CreatedAt", "Id");
+
+                    b.HasIndex("State", "CreatedAt");
 
                     b.HasIndex("BillerCode", "InvoiceId", "BillingPeriod")
                         .IsUnique()
@@ -730,6 +847,51 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasFilter("\"InvoiceId\" IS NOT NULL AND \"BillingPeriod\" IS NOT NULL AND \"State\" IN ('FundsHeld', 'SentToBiller', 'Unknown', 'Completed')");
 
                     b.ToTable("payments", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentStateTransitionRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EvidenceReference")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("FromState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PaymentReference")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("SequenceNo")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ToState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentReference", "SequenceNo")
+                        .IsUnique();
+
+                    b.ToTable("payment_state_transitions", (string)null);
                 });
 
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.PostingAccountRow", b =>
@@ -766,6 +928,91 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.ToTable("posting_accounts", (string)null);
                 });
 
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.TopUpRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)");
+
+                    b.Property<string>("GatewayRef")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("JournalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("SourceFloatId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("TargetWalletId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GatewayRef")
+                        .IsUnique()
+                        .HasFilter("\"GatewayRef\" IS NOT NULL");
+
+                    b.HasIndex("JournalId")
+                        .IsUnique()
+                        .HasFilter("\"JournalId\" IS NOT NULL");
+
+                    b.HasIndex("Reference")
+                        .IsUnique();
+
+                    b.HasIndex("SourceFloatId");
+
+                    b.HasIndex("TargetWalletId");
+
+                    b.ToTable("top_ups", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.TopUpRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.JournalRow", null)
+                        .WithMany()
+                        .HasForeignKey("JournalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
+                        .WithMany()
+                        .HasForeignKey("SourceFloatId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
+                        .WithMany()
+                        .HasForeignKey("TargetWalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.AccountRestrictionRow", b =>
                 {
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
@@ -789,15 +1036,6 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("DeliveryId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.IdempotencyRecordRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
-                        .WithMany()
-                        .HasForeignKey("ActorId")
-                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -838,6 +1076,15 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentAttemptRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
+                        .WithMany()
+                        .HasForeignKey("FundingWalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentRow", b =>
                 {
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
@@ -864,6 +1111,263 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("WalletId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.QuoteRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
+                        .WithMany()
+                        .HasForeignKey("PayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.QuoteRow", b =>
+                {
+                    b.Property<string>("QuoteId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("AccountReference")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("BillerCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("BillingPeriod")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal>("Commission")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset?>("ConsumedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Fee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("InvoiceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid>("PayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PricingVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<decimal>("Principal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("RuleVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ServiceCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("QuoteId");
+
+                    b.HasIndex("PayerId", "CreatedAtUtc");
+
+                    b.ToTable("quotes", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.ReconciliationDiscrepancyRow", b =>
+                {
+                    b.Property<string>("ConflictKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("AssigneeActorId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("BillerCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ConflictType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("EvidenceSourcesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset>("OpenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PaymentReference")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ResolutionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("ResolvedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("ConflictKey");
+
+                    b.HasIndex("PaymentReference");
+
+                    b.HasIndex("Status", "OpenedAtUtc");
+
+                    b.ToTable("reconciliation_discrepancies", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.ReconciliationRunRow", b =>
+                {
+                    b.Property<string>("BillerCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("FileId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("AppliedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DefinitiveAbsenceCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DiscrepancyCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DuplicateCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MissingLocalPaymentCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PhysicalRowCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RunId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Sha256Digest")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("UniquePaymentCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("BillerCode", "FileId");
+
+                    b.HasIndex("RunId")
+                        .IsUnique();
+
+                    b.ToTable("reconciliation_runs", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.SettlementEvidenceLogRow", b =>
+                {
+                    b.Property<string>("BillerCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("FileId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("RowNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<bool>("IsDefinitiveAbsence")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)");
+
+                    b.Property<string>("ExternalReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal>("Principal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("BillerCode", "FileId", "RowNumber", "PaymentReference", "IsDefinitiveAbsence");
+
+                    b.ToTable("settlement_evidence_log", (string)null);
                 });
 
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.ServiceRow", b =>
@@ -944,6 +1448,37 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.RecoveryTokenRow", b =>
+                {
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("TokenHash");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("recovery_tokens", (string)null);
+                });
+
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.SessionFamilyRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1020,72 +1555,6 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("sessions", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.TopUpRow", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal>("Amount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .HasMaxLength(3)
-                        .HasColumnType("character(3)");
-
-                    b.Property<string>("GatewayRef")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<Guid?>("JournalId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Method")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("Reference")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<Guid?>("SourceFloatId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<Guid>("TargetWalletId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("GatewayRef")
-                        .IsUnique()
-                        .HasFilter("\"GatewayRef\" IS NOT NULL");
-
-                    b.HasIndex("JournalId")
-                        .IsUnique()
-                        .HasFilter("\"JournalId\" IS NOT NULL");
-
-                    b.HasIndex("Reference")
-                        .IsUnique();
-
-                    b.HasIndex("SourceFloatId");
-
-                    b.HasIndex("TargetWalletId");
-
-                    b.ToTable("top_ups", (string)null);
                 });
 
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.UserRow", b =>
@@ -1213,6 +1682,15 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentAttemptRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
+                        .WithMany()
+                        .HasForeignKey("FundingWalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentRow", b =>
                 {
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
@@ -1241,309 +1719,18 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.ServiceRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.BillerRow", null)
-                        .WithMany()
-                        .HasForeignKey("BillerCode")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.SessionFamilyRow", b =>
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.QuoteRow", b =>
                 {
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
                         .WithMany()
-                        .HasForeignKey("UserId")
+                        .HasForeignKey("PayerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.SessionRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.SessionFamilyRow", null)
-                        .WithMany()
-                        .HasForeignKey("FamilyId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.TopUpRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.JournalRow", null)
-                        .WithMany()
-                        .HasForeignKey("JournalId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
-                        .WithMany()
-                        .HasForeignKey("SourceFloatId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
-                        .WithMany()
-                        .HasForeignKey("TargetWalletId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.WalletRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
-                        .WithMany()
-                        .HasForeignKey("OwnerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.DailyExposureBucketRow", b =>
-                {
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly>("BusinessDate")
-                        .HasColumnType("date");
-
-                    b.Property<decimal>("ConsumedAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<decimal>("ReservedAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("UserId", "BusinessDate");
-
-                    b.ToTable("daily_exposure_buckets", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.DailyExposureReservationRow", b =>
-                {
-                    b.Property<Guid>("PaymentId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal>("Amount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<DateOnly>("BusinessDate")
-                        .HasColumnType("date");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("ReleasedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("PaymentId");
-
-                    b.HasIndex("UserId", "BusinessDate", "Status");
-
-                    b.ToTable("daily_exposure_reservations", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.DispatchWorkRow", b =>
-                {
-                    b.Property<Guid>("PaymentId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("AttemptCount")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("LastAttemptAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("LeaseUntil")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("PaymentReference")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.HasKey("PaymentId");
-
-                    b.HasIndex("PaymentReference")
-                        .IsUnique();
-
-                    b.HasIndex("Status", "LeaseUntil", "CreatedAt");
-
-                    b.ToTable("dispatch_work", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.FeeAndLimitConfigRow", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ConfigJson")
-                        .IsRequired()
-                        .HasColumnType("jsonb");
-
-                    b.Property<DateTimeOffset>("EffectiveFrom")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("EffectiveUntil")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("RuleKey")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("Scope")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Scope", "RuleKey", "Version")
-                        .IsUnique();
-
-                    b.ToTable("fee_and_limit_configs", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.HoldRow", b =>
-                {
-                    b.Property<Guid>("PaymentId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("AuthorizationDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("CapturedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("QuoteId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<DateTimeOffset?>("ReleasedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<decimal>("Total")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<Guid>("WalletId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("PaymentId");
-
-                    b.HasIndex("QuoteId")
-                        .IsUnique();
-
-                    b.HasIndex("WalletId");
-
-                    b.ToTable("holds", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentRetryScheduleRow", b =>
-                {
-                    b.Property<string>("PaymentReference")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<int>("AttemptNumber")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("BillerCode")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<DateTimeOffset>("DueAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.HasKey("PaymentReference", "AttemptNumber");
-
-                    b.HasIndex("Status", "DueAtUtc");
-
-                    b.ToTable("payment_retry_schedules", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentStateTransitionRow", b =>
-                {
-                    b.Property<Guid>("PaymentId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("Sequence")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset>("AtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("EvidenceRef")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("FromState")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("ToState")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.HasKey("PaymentId", "Sequence");
-
-                    b.ToTable("payment_state_transitions", (string)null);
                 });
 
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.QuoteRow", b =>
                 {
-                    b.Property<string>("Id")
+                    b.Property<string>("QuoteId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
@@ -1570,10 +1757,10 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
-                    b.Property<DateTimeOffset?>("ConsumedAt")
+                    b.Property<DateTimeOffset?>("ConsumedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Currency")
@@ -1581,7 +1768,7 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character(3)");
 
-                    b.Property<DateTimeOffset>("ExpiresAt")
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("Fee")
@@ -1618,29 +1805,11 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
-                    b.HasKey("Id");
+                    b.HasKey("QuoteId");
 
-                    b.HasIndex("PayerId", "CreatedAt");
+                    b.HasIndex("PayerId", "CreatedAtUtc");
 
                     b.ToTable("quotes", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.ReconciliationConsumerInboxRow", b =>
-                {
-                    b.Property<string>("ConsumerName")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("EventId")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<DateTimeOffset?>("CompletedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("ConsumerName", "EventId");
-
-                    b.ToTable("reconciliation_consumer_inbox", (string)null);
                 });
 
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.ReconciliationDiscrepancyRow", b =>
@@ -1694,6 +1863,8 @@ namespace PayLink.Infrastructure.Persistence.Migrations
 
                     b.HasKey("ConflictKey");
 
+                    b.HasIndex("PaymentReference");
+
                     b.HasIndex("Status", "OpenedAtUtc");
 
                     b.ToTable("reconciliation_discrepancies", (string)null);
@@ -1701,125 +1872,90 @@ namespace PayLink.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.ReconciliationRunRow", b =>
                 {
-                    b.Property<string>("RunId")
+                    b.Property<string>("BillerCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<string>("BillerCode")
+                    b.Property<string>("FileId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("AppliedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DefinitiveAbsenceCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DiscrepancyCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DuplicateCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MissingLocalPaymentCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PhysicalRowCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RunId")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<DateTimeOffset?>("CompletedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("FileId")
+                    b.Property<string>("Sha256Digest")
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
-                    b.Property<string>("Sha256Digest")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
+                    b.Property<DateTimeOffset>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
-                    b.Property<string>("SummaryJson")
-                        .HasColumnType("jsonb");
+                    b.Property<int>("UniquePaymentCount")
+                        .HasColumnType("integer");
 
-                    b.HasKey("RunId");
+                    b.HasKey("BillerCode", "FileId");
 
-                    b.HasIndex("BillerCode", "FileId")
+                    b.HasIndex("RunId")
                         .IsUnique();
 
                     b.ToTable("reconciliation_runs", (string)null);
                 });
 
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.RefundRequestRow", b =>
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.SettlementEvidenceLogRow", b =>
                 {
-                    b.Property<string>("DisputeId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<string>("CashReturnStatus")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("Channel")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("DecidedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("DecidedByActorId")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("DecisionReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("PaymentReference")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<decimal>("RefundAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<string>("RefundReference")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("RequestedByActorId")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.HasKey("DisputeId");
-
-                    b.HasIndex("PaymentReference", "Status");
-
-                    b.ToTable("refund_requests", (string)null);
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.SettlementEvidenceRow", b =>
-                {
-                    b.Property<string>("EvidenceKey")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
                     b.Property<string>("BillerCode")
-                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
                     b.Property<string>("FileId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("RowNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<bool>("IsDefinitiveAbsence")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Currency")
                         .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)");
+
+                    b.Property<string>("ExternalReference")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
@@ -1828,27 +1964,28 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
-                    b.Property<string>("PaymentReference")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
+                    b.Property<decimal>("Principal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
-                    b.Property<DateTimeOffset>("RecordedAt")
+                    b.Property<DateTimeOffset>("RecordedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("RowNumber")
-                        .HasColumnType("integer");
+                    b.HasKey("BillerCode", "FileId", "RowNumber", "PaymentReference", "IsDefinitiveAbsence");
 
-                    b.HasKey("EvidenceKey");
-
-                    b.HasIndex("PaymentReference");
-
-                    b.HasIndex("BillerCode", "FileId");
-
-                    b.ToTable("settlement_evidence", (string)null);
+                    b.ToTable("settlement_evidence_log", (string)null);
                 });
 
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.DailyExposureBucketRow", b =>
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.ServiceRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.BillerRow", null)
+                        .WithMany()
+                        .HasForeignKey("BillerCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.RecoveryTokenRow", b =>
                 {
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
                         .WithMany()
@@ -1857,11 +1994,20 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.DailyExposureReservationRow", b =>
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.SessionFamilyRow", b =>
                 {
-                    b.HasOne("PayLink.Infrastructure.Persistence.PaymentRow", null)
+                    b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
                         .WithMany()
-                        .HasForeignKey("PaymentId")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.SessionRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.SessionFamilyRow", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
@@ -1872,44 +2018,11 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.DispatchWorkRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.PaymentRow", null)
-                        .WithMany()
-                        .HasForeignKey("PaymentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.HoldRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.PaymentRow", null)
-                        .WithMany()
-                        .HasForeignKey("PaymentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
-                        .WithMany()
-                        .HasForeignKey("WalletId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.PaymentStateTransitionRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.PaymentRow", null)
-                        .WithMany()
-                        .HasForeignKey("PaymentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.QuoteRow", b =>
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.WalletRow", b =>
                 {
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
                         .WithMany()
-                        .HasForeignKey("PayerId")
+                        .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

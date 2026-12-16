@@ -2,67 +2,63 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PayLink.Application.Accounts;
-using PayLink.Domain.Accounts;
 using PayLink.Infrastructure.Persistence;
 
 namespace PayLink.Infrastructure.Accounts;
 
 public sealed class PostgresAgentProvisioningStore(PayLinkDbContext database) : IAgentProvisioningStore
 {
-    public async Task<AccountRegistrationOutcome> CreateAgentWithFloatAsync(
-        NewAgentAccount agent,
+    public async Task<AccountRegistrationOutcome> CreateAgentWithFloatAndAuditAsync(
+        NewAgentAccount account,
+        AgentProvisioningAuditEntry audit,
         CancellationToken cancellationToken)
     {
         var user = new UserRow
         {
-            Id = agent.UserId,
-            Name = agent.Name,
-            NormalizedPhone = agent.Phone.Value,
-            NormalizedEmail = agent.Email.Value,
-            PasswordHash = agent.PasswordHash,
-            Role = AccountRole.Agent.ToString(),
-            KycLevel = KycTier.Verified.ToString(),
-            Status = AccountStatus.Active.ToString(),
-            CreatedAt = agent.CreatedAt
+            Id = account.UserId,
+            Name = account.Name,
+            NormalizedPhone = account.Phone.Value,
+            NormalizedEmail = account.Email.Value,
+            PasswordHash = account.PasswordHash,
+            Role = account.Role.ToString(),
+            KycLevel = account.KycTier.ToString(),
+            Status = account.Status.ToString(),
+            CreatedAt = account.CreatedAt
         };
 
         var wallet = new WalletRow
         {
-            Id = agent.WalletId,
-            OwnerId = agent.UserId,
-            Currency = agent.Currency,
-            CreatedAt = agent.CreatedAt
+            Id = account.WalletId,
+            OwnerId = account.UserId,
+            Currency = account.Currency,
+            CreatedAt = account.CreatedAt
         };
 
-        var adminExistsInUsers = agent.AdminActorId != Guid.Empty
-            && await database.Users.AsNoTracking().AnyAsync(u => u.Id == agent.AdminActorId, cancellationToken);
-
-        var audit = new AuditLogRow
+        var auditRow = new AuditLogRow
         {
-            Id = Guid.NewGuid(),
-            ActorUserId = adminExistsInUsers ? agent.AdminActorId : null,
-            ActorJob = adminExistsInUsers ? null : $"admin:{agent.AdminActorId:N}",
-            EntityType = "User",
-            EntityRef = agent.UserId.ToString(),
-            CorrelationId = agent.CorrelationId,
-            AtUtc = agent.CreatedAt,
-            Action = "agent_provisioned",
-            Reason = "Admin provisioned verified retail agent and empty EGP float wallet.",
+            Id = audit.AuditId,
+            ActorUserId = audit.ActorUserId,
+            ActorJob = null,
+            EntityType = audit.EntityType,
+            EntityRef = audit.EntityRef,
+            CorrelationId = audit.CorrelationId,
+            AtUtc = audit.OccurredAt,
+            Action = audit.Action,
+            Reason = "admin_agent_provisioned",
             MaskedBefore = null,
             MaskedAfter = JsonSerializer.Serialize(new
             {
-                userId = agent.UserId,
-                walletId = agent.WalletId,
-                role = AccountRole.Agent.ToString(),
-                kycTier = KycTier.Verified.ToString(),
-                status = AccountStatus.Active.ToString(),
-                currency = agent.Currency
+                email = audit.MaskedEmail,
+                phone = audit.MaskedPhone,
+                walletId = audit.WalletId,
+                role = audit.Role.ToString(),
+                kycTier = audit.KycTier.ToString()
             })
         };
 
         database.Users.Add(user);
         database.Wallets.Add(wallet);
-        database.AuditLogs.Add(audit);
+        database.AuditLogs.Add(auditRow);
 
         try
         {
@@ -74,7 +70,7 @@ public sealed class PostgresAgentProvisioningStore(PayLinkDbContext database) : 
         {
             database.Entry(user).State = EntityState.Detached;
             database.Entry(wallet).State = EntityState.Detached;
-            database.Entry(audit).State = EntityState.Detached;
+            database.Entry(auditRow).State = EntityState.Detached;
 
             return pgException.ConstraintName switch
             {

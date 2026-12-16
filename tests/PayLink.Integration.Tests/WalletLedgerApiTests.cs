@@ -69,8 +69,8 @@ public sealed class WalletLedgerApiTests
         var walletJson = await walletResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(walletId, walletJson.GetProperty("walletId").GetGuid());
         Assert.Equal("EGP", walletJson.GetProperty("currency").GetString());
-        Assert.Equal("399.00", walletJson.GetProperty("available").GetString());
-        Assert.Equal("101.00", walletJson.GetProperty("held").GetString());
+        Assert.Equal("399.00", walletJson.GetProperty("availableBalance").GetString());
+        Assert.Equal("101.00", walletJson.GetProperty("heldBalance").GetString());
 
         // 2. Walk through cursor-paged ledger entries (limit=2 across 7 entries -> 4 pages: 2, 2, 2, 1)
         var collected = new List<JsonElement>();
@@ -88,8 +88,8 @@ public sealed class WalletLedgerApiTests
             var page = await pageResponse.Content.ReadFromJsonAsync<JsonElement>();
 
             Assert.Equal("EGP", page.GetProperty("currency").GetString());
-            Assert.Equal("399.00", page.GetProperty("available").GetString());
-            Assert.Equal("101.00", page.GetProperty("held").GetString());
+            Assert.Equal("399.00", page.GetProperty("availableBalance").GetString());
+            Assert.Equal("101.00", page.GetProperty("heldBalance").GetString());
 
             foreach (var item in page.GetProperty("items").EnumerateArray())
             {
@@ -246,8 +246,8 @@ public sealed class WalletLedgerApiTests
         using var walletResp = await client.GetAsync("/api/wallets/me");
         Assert.Equal(HttpStatusCode.OK, walletResp.StatusCode);
         var walletJson = await walletResp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("500.00", walletJson.GetProperty("available").GetString());
-        Assert.Equal("0.00", walletJson.GetProperty("held").GetString());
+        Assert.Equal("500.00", walletJson.GetProperty("availableBalance").GetString());
+        Assert.Equal("0.00", walletJson.GetProperty("heldBalance").GetString());
         Assert.Equal("EGP", walletJson.GetProperty("currency").GetString());
 
         using var page1Resp = await client.GetAsync("/api/wallets/me/ledger?limit=3");

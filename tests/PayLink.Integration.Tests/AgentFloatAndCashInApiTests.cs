@@ -60,13 +60,13 @@ public sealed class AgentFloatAndCashInApiTests
 
         var agentJson = await createdResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Agent", agentJson.GetProperty("role").GetString());
-        Assert.Equal("Verified", agentJson.GetProperty("kycTier").GetString());
+        Assert.Equal("Verified", agentJson.GetProperty("kycLevel").GetString());
         Assert.Equal("Active", agentJson.GetProperty("status").GetString());
         Assert.Equal("agent.one@paylink.eg", agentJson.GetProperty("email").GetString());
         Assert.Equal("+201234567890", agentJson.GetProperty("phone").GetString());
         Assert.Equal("EGP", agentJson.GetProperty("wallet").GetProperty("currency").GetString());
-        Assert.Equal("0.00", agentJson.GetProperty("wallet").GetProperty("available").GetString());
-        Assert.Equal("0.00", agentJson.GetProperty("wallet").GetProperty("held").GetString());
+        Assert.Equal("0.00", agentJson.GetProperty("wallet").GetProperty("availableBalance").GetString());
+        Assert.Equal("0.00", agentJson.GetProperty("wallet").GetProperty("heldBalance").GetString());
 
         // Duplicate normalized phone -> 409
         using var dupPhoneResp = await client.PostAsJsonAsync("/api/admin/agents", new
@@ -374,7 +374,7 @@ public sealed class AgentFloatAndCashInApiTests
         using var resp = await client.SendAsync(req);
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
-        return decimal.Parse(json.GetProperty("available").GetString()!, CultureInfo.InvariantCulture);
+        return decimal.Parse(json.GetProperty("availableBalance").GetString()!, CultureInfo.InvariantCulture);
     }
 
     private static async Task<JsonElement[]> GetLedgerItemsAsync(HttpClient client, string token)
@@ -510,21 +510,22 @@ public sealed class AgentFloatAndCashInApiTests
             }
         }
 
-        public Task<AccountRegistrationOutcome> CreateAgentWithFloatAsync(
+        public Task<AccountRegistrationOutcome> CreateAgentWithFloatAndAuditAsync(
             NewAgentAccount agent,
+            AgentProvisioningAuditEntry audit,
             CancellationToken cancellationToken)
         {
             lock (gate)
             {
                 var outcome = InsertUserAndWallet(
                     agent.UserId, agent.WalletId, agent.Name, agent.Email, agent.Phone,
-                    agent.PasswordHash, AccountRole.Agent, KycTier.Verified, AccountStatus.Active, agent.CreatedAt);
+                    agent.PasswordHash, agent.Role, agent.KycTier, agent.Status, agent.CreatedAt);
                 if (outcome == AccountRegistrationOutcome.Created)
                 {
                     audits.Add(new AuditEventView(
-                        Guid.NewGuid(), agent.AdminActorId, null, "User", agent.UserId.ToString(),
-                        "agent_provisioned", "Admin provisioned verified agent", agent.CorrelationId,
-                        null, null, agent.CreatedAt));
+                        audit.AuditId, audit.ActorUserId, null, audit.EntityType, audit.EntityRef,
+                        audit.Action, "Admin provisioned verified agent", audit.CorrelationId,
+                        null, null, audit.OccurredAt));
                 }
 
                 return Task.FromResult(outcome);

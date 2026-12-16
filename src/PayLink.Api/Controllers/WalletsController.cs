@@ -227,8 +227,8 @@ public sealed record WalletResponse(
     Guid WalletId,
     Guid OwnerId,
     string Currency,
-    string Available,
-    string Held,
+    string AvailableBalance,
+    string HeldBalance,
     DateTimeOffset CreatedAt)
 {
     internal static WalletResponse From(WalletSummary wallet) =>
@@ -245,8 +245,8 @@ public sealed record WalletResponse(
 public sealed record WalletLedgerPageResponse(
     Guid WalletId,
     string Currency,
-    string Available,
-    string Held,
+    string AvailableBalance,
+    string HeldBalance,
     IReadOnlyList<LedgerPostingResponse> Items,
     string? NextCursor,
     bool HasMore,
@@ -307,7 +307,7 @@ public sealed record TopUpCreatedResponse(
     string Status,
     string GatewayReference,
     Guid JournalId,
-    string Available,
+    string AvailableBalance,
     DateTimeOffset CreatedAt);
 
 /// <summary>Confirmed agent cash-in transfer response.</summary>

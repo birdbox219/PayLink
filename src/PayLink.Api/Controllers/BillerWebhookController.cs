@@ -12,7 +12,6 @@ namespace PayLink.Api.Controllers;
 [Route("api/webhooks")]
 public sealed class BillerWebhookController(
     IBillerCallbackInbox inbox,
-    BillerCallbackSettlementBridge settlementBridge,
     IConfiguration configuration,
     TimeProvider clock,
     ILogger<BillerWebhookController> logger) : ControllerBase
@@ -22,7 +21,10 @@ public sealed class BillerWebhookController(
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> Receive(string billerCode, CancellationToken cancellationToken)
+    public async Task<IActionResult> Receive(
+        string billerCode,
+        [FromServices] BillerCallbackSettlementBridge settlementBridge,
+        CancellationToken cancellationToken)
     {
         if (!string.Equals(billerCode, "topupnet", StringComparison.OrdinalIgnoreCase))
         {
@@ -66,9 +68,11 @@ public sealed class BillerWebhookController(
         var evidence = new BillerCallbackEvidence("topupnet", parsed.EventId, parsed.PaymentReference,
             parsed.ExternalReference, parsed.Principal, parsed.Currency, parsed.Outcome == "success");
         var receipt = await inbox.RecordAsync(evidence, cancellationToken);
-        if (receipt == BillerCallbackReceipt.Received)
+        if (receipt is BillerCallbackReceipt.Received or BillerCallbackReceipt.Duplicate)
         {
-            var decision = await settlementBridge.ApplyCallbackAsync(
+            // The inbox commit can survive an interrupted settlement. The settlement evidence
+            // log deduplicates the retry and is committed with any financial changes.
+            await settlementBridge.ApplyCallbackAsync(
                 new IncomingCallbackEvidence(
                     evidence.BillerCode,
                     evidence.EventId,
@@ -78,14 +82,6 @@ public sealed class BillerWebhookController(
                     evidence.Currency,
                     evidence.Succeeded),
                 cancellationToken);
-            if (decision != PaymentEvidenceDecision.Applied)
-            {
-                logger.LogInformation(
-                    "TopUpNet callback {EventId} for payment {PaymentReference} resulted in {Decision}.",
-                    evidence.EventId,
-                    evidence.PaymentReference,
-                    decision);
-            }
         }
         else
         {

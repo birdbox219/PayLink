@@ -100,8 +100,8 @@ public static class WalletTopUpPolicy
     public const string AvailableKind = "Available";
     public const string HeldKind = "Held";
 
-    public static string WalletAvailableCode(Guid walletId) => $"wallet:{walletId:N}:available";
-    public static string WalletHeldCode(Guid walletId) => $"wallet:{walletId:N}:held";
+    public static string WalletAvailableCode(Guid walletId) => $"wallet:{walletId:D}:available";
+    public static string WalletHeldCode(Guid walletId) => $"wallet:{walletId:D}:held";
 
     public static bool CanInitiateFunding(AccountStatus status, bool hasActiveRestriction) =>
         status.CanAuthenticate() && !hasActiveRestriction;
