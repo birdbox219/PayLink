@@ -7,11 +7,14 @@ using PayLink.Api.Auth;
 using PayLink.Api.Health;
 using PayLink.Api.Messaging;
 using PayLink.Api.Notifications;
+using PayLink.Api.Payments;
 using PayLink.Application.Accounts;
 using PayLink.Application.BillerCatalog;
 using PayLink.Application.BillerIntegration;
 using PayLink.Application.Events;
 using PayLink.Application.Notifications;
+using PayLink.Application.Payments;
+using PayLink.Application.Reconciliation;
 using PayLink.Infrastructure.Accounts;
 using PayLink.Infrastructure.BillerIntegration;
 using PayLink.Infrastructure.BillerIntegration.AquaCo;
@@ -21,7 +24,9 @@ using PayLink.Infrastructure.BillerCatalog;
 using PayLink.Infrastructure.Messaging;
 using PayLink.Infrastructure.Notifications;
 using PayLink.Infrastructure.Outbox;
+using PayLink.Infrastructure.Payments;
 using PayLink.Infrastructure.Persistence;
+using PayLink.Infrastructure.Reconciliation;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -148,6 +153,38 @@ builder.Services.AddSingleton<IBillerAdapterFactory>(services =>
         new("TopUpNet", () => new TopUpNetAdapter(clients.CreateClient("TopUpNet")))
     ]);
 });
+builder.Services.AddScoped<PendingIdempotencyContext>();
+builder.Services.AddScoped<IPaymentIdempotencyStore, PostgresPaymentIdempotencyStore>();
+builder.Services.AddScoped<IdempotentPaymentCreator>();
+builder.Services.AddScoped<IServiceCatalogReader, CatalogServiceReader>();
+builder.Services.AddScoped<IBillerGatewayPort, AdapterBillerGatewayPort>();
+builder.Services.AddScoped<IPricingRuleReader, PostgresPricingRuleReader>();
+builder.Services.AddScoped<IQuoteStore, PostgresQuoteStore>();
+builder.Services.AddScoped<BillInquiryService>();
+builder.Services.AddScoped<IPaymentAuthorizationUnitOfWork, PostgresPaymentAuthorizationUnitOfWork>();
+builder.Services.AddScoped<PaymentAuthorizationService>();
+builder.Services.AddScoped<PostgresPaymentDispatchStore>();
+builder.Services.AddScoped<IPaymentDispatchStore>(services => services.GetRequiredService<PostgresPaymentDispatchStore>());
+builder.Services.AddScoped<PaymentDispatchService>();
+builder.Services.AddSingleton<PaymentDispatchSignal>();
+builder.Services.AddHostedService<PaymentDispatchWorker>();
+builder.Services.AddScoped<PostgresReconciliationStore>();
+builder.Services.AddScoped<IPaymentSettlementStore>(services => services.GetRequiredService<PostgresReconciliationStore>());
+builder.Services.AddScoped<ISettlementRunStore>(services => services.GetRequiredService<PostgresReconciliationStore>());
+builder.Services.AddScoped<IPaymentAbsenceQuery>(services => services.GetRequiredService<PostgresReconciliationStore>());
+builder.Services.AddScoped<IDiscrepancyCaseStore>(services => services.GetRequiredService<PostgresReconciliationStore>());
+builder.Services.AddScoped<IReconciliationConsumerInbox>(services => services.GetRequiredService<PostgresReconciliationStore>());
+builder.Services.AddScoped<IPaymentTimelineReader>(services => services.GetRequiredService<PostgresReconciliationStore>());
+builder.Services.AddScoped<IDisputeCaseStore>(services => services.GetRequiredService<PostgresReconciliationStore>());
+builder.Services.AddScoped<IPaymentCompensationPort>(services => services.GetRequiredService<PostgresReconciliationStore>());
+builder.Services.AddScoped<PaymentTimelineAndDisputeService>();
+builder.Services.AddScoped<PaymentEvidenceProcessor>();
+builder.Services.AddScoped<BillerCallbackSettlementBridge>();
+builder.Services.AddSingleton<SettlementFileValidator>();
+builder.Services.AddScoped<SettlementFileReconciliationService>();
+builder.Services.AddScoped<DiscrepancyResolutionService>();
+builder.Services.AddScoped<ReconciliationWorkerConsumer>();
+builder.Services.AddScoped<PostgresAdminOperationsStore>();
 builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
 {
     var connection = new NpgsqlConnectionStringBuilder
@@ -159,7 +196,7 @@ builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
         Password = builder.Configuration["Database:Password"]
             ?? throw new InvalidOperationException("Database:Password is required."),
         Timeout = 3,
-        CommandTimeout = 30
+        CommandTimeout = args.Contains("--migrate", StringComparer.Ordinal) ? 60 : 5
     };
     return NpgsqlDataSource.Create(connection.ConnectionString);
 });

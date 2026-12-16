@@ -177,7 +177,7 @@ internal static class PostgresPaymentLedgerHelpers
         outbox.Stage(envelope);
     }
 
-    public static string AvailableCode(Guid walletId) => WalletTopUpPolicy.AvailableAccountCode(walletId);
+    public static string AvailableCode(Guid walletId) => WalletTopUpPolicy.WalletAvailableCode(walletId);
     public static string HeldCode(Guid walletId) => $"WALLET:{walletId:N}:HELD";
     public static string BillerPayableCode(string billerCode) => $"SYSTEM:BILLER_PAYABLE:{billerCode}";
     public const string FeeIncomeCode = "SYSTEM:FEE_INCOME:EGP";

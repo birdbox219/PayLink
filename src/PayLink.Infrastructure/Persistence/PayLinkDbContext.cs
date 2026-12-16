@@ -24,6 +24,19 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
     internal DbSet<JournalRow> Journals => Set<JournalRow>();
     internal DbSet<LedgerEntryRow> LedgerEntries => Set<LedgerEntryRow>();
     internal DbSet<PaymentRow> Payments => Set<PaymentRow>();
+    internal DbSet<QuoteRow> Quotes => Set<QuoteRow>();
+    internal DbSet<HoldRow> Holds => Set<HoldRow>();
+    internal DbSet<PaymentStateTransitionRow> PaymentStateTransitions => Set<PaymentStateTransitionRow>();
+    internal DbSet<DispatchWorkRow> DispatchWork => Set<DispatchWorkRow>();
+    internal DbSet<PaymentRetryScheduleRow> PaymentRetrySchedules => Set<PaymentRetryScheduleRow>();
+    internal DbSet<DailyExposureBucketRow> DailyExposureBuckets => Set<DailyExposureBucketRow>();
+    internal DbSet<DailyExposureReservationRow> DailyExposureReservations => Set<DailyExposureReservationRow>();
+    internal DbSet<FeeAndLimitConfigRow> FeeAndLimitConfigs => Set<FeeAndLimitConfigRow>();
+    internal DbSet<RefundRequestRow> RefundRequests => Set<RefundRequestRow>();
+    internal DbSet<ReconciliationRunRow> ReconciliationRuns => Set<ReconciliationRunRow>();
+    internal DbSet<SettlementEvidenceRow> SettlementEvidence => Set<SettlementEvidenceRow>();
+    internal DbSet<ReconciliationDiscrepancyRow> ReconciliationDiscrepancies => Set<ReconciliationDiscrepancyRow>();
+    internal DbSet<ReconciliationConsumerInboxRow> ReconciliationConsumerInbox => Set<ReconciliationConsumerInboxRow>();
     internal DbSet<TopUpRow> TopUps => Set<TopUpRow>();
     internal DbSet<IdempotencyRecordRow> IdempotencyRecords => Set<IdempotencyRecordRow>();
     internal DbSet<AccountRestrictionRow> AccountRestrictions => Set<AccountRestrictionRow>();
@@ -212,9 +225,25 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
         payments.Property(row => row.Fee).HasPrecision(18, 2);
         payments.Property(row => row.Total).HasPrecision(18, 2);
         payments.Property(row => row.Commission).HasPrecision(18, 2);
+        payments.Property(row => row.BillerCode).HasMaxLength(64).HasDefaultValue(string.Empty);
+        payments.Property(row => row.ServiceCode).HasMaxLength(64).HasDefaultValue(string.Empty);
+        payments.Property(row => row.AccountReference).HasMaxLength(128).HasDefaultValue(string.Empty);
+        payments.Property(row => row.InvoiceId).HasMaxLength(128);
+        payments.Property(row => row.BillingPeriod).HasMaxLength(64);
+        payments.Property(row => row.QuoteId).HasMaxLength(64).HasDefaultValue(string.Empty);
+        payments.Property(row => row.RecipientPhone).HasMaxLength(32);
+        payments.Property(row => row.PricingVersion).HasMaxLength(64).HasDefaultValue(string.Empty);
+        payments.Property(row => row.RuleVersion).HasMaxLength(64).HasDefaultValue(string.Empty);
+        payments.Property(row => row.ExternalReference).HasMaxLength(128);
+        payments.Property(row => row.FailureReason).HasMaxLength(500);
         payments.HasIndex(row => row.Reference).IsUnique();
         payments.HasIndex(row => new { row.FundingWalletId, row.BusinessDate });
         payments.HasIndex(row => new { row.PayerId, row.CreatedAt, row.Id });
+        payments.HasIndex(row => new { row.BillerCode, row.State, row.CreatedAt });
+        payments.HasIndex(row => new { row.BillerCode, row.InvoiceId, row.BillingPeriod })
+            .IsUnique()
+            .HasDatabaseName("IX_payments_FixedInvoice_Active")
+            .HasFilter("\"InvoiceId\" IS NOT NULL AND \"BillingPeriod\" IS NOT NULL AND \"State\" IN ('FundsHeld', 'SentToBiller', 'Unknown', 'Completed')");
         payments.HasOne<UserRow>()
             .WithMany()
             .HasForeignKey(row => row.PayerId)
@@ -278,6 +307,156 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
             .WithMany()
             .HasForeignKey(row => row.UserId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        var quotes = modelBuilder.Entity<QuoteRow>();
+        quotes.ToTable("quotes").HasKey(row => row.Id);
+        quotes.Property(row => row.Id).HasMaxLength(64);
+        quotes.Property(row => row.Channel).HasMaxLength(32);
+        quotes.Property(row => row.BillerCode).HasMaxLength(64);
+        quotes.Property(row => row.ServiceCode).HasMaxLength(64);
+        quotes.Property(row => row.AccountReference).HasMaxLength(128);
+        quotes.Property(row => row.InvoiceId).HasMaxLength(128);
+        quotes.Property(row => row.BillingPeriod).HasMaxLength(64);
+        quotes.Property(row => row.Principal).HasPrecision(18, 2);
+        quotes.Property(row => row.Fee).HasPrecision(18, 2);
+        quotes.Property(row => row.Total).HasPrecision(18, 2);
+        quotes.Property(row => row.Commission).HasPrecision(18, 2);
+        quotes.Property(row => row.Currency).HasColumnType("character(3)").HasMaxLength(3);
+        quotes.Property(row => row.PricingVersion).HasMaxLength(64);
+        quotes.Property(row => row.RuleVersion).HasMaxLength(64);
+        quotes.HasIndex(row => new { row.PayerId, row.CreatedAt });
+        quotes.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.PayerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var holds = modelBuilder.Entity<HoldRow>();
+        holds.ToTable("holds").HasKey(row => row.PaymentId);
+        holds.Property(row => row.QuoteId).HasMaxLength(64);
+        holds.Property(row => row.Total).HasPrecision(18, 2);
+        holds.Property(row => row.Status).HasMaxLength(32);
+        holds.HasIndex(row => row.QuoteId).IsUnique();
+        holds.HasIndex(row => row.WalletId);
+        holds.HasOne<PaymentRow>()
+            .WithMany()
+            .HasForeignKey(row => row.PaymentId)
+            .OnDelete(DeleteBehavior.Restrict);
+        holds.HasOne<WalletRow>()
+            .WithMany()
+            .HasForeignKey(row => row.WalletId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var transitions = modelBuilder.Entity<PaymentStateTransitionRow>();
+        transitions.ToTable("payment_state_transitions").HasKey(row => new { row.PaymentId, row.Sequence });
+        transitions.Property(row => row.FromState).HasMaxLength(32);
+        transitions.Property(row => row.ToState).HasMaxLength(32);
+        transitions.Property(row => row.EvidenceRef).HasMaxLength(128);
+        transitions.Property(row => row.Reason).HasMaxLength(500);
+        transitions.HasOne<PaymentRow>()
+            .WithMany()
+            .HasForeignKey(row => row.PaymentId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var dispatchWork = modelBuilder.Entity<DispatchWorkRow>();
+        dispatchWork.ToTable("dispatch_work").HasKey(row => row.PaymentId);
+        dispatchWork.Property(row => row.PaymentReference).HasMaxLength(128);
+        dispatchWork.Property(row => row.Status).HasMaxLength(32);
+        dispatchWork.HasIndex(row => row.PaymentReference).IsUnique();
+        dispatchWork.HasIndex(row => new { row.Status, row.LeaseUntil, row.CreatedAt });
+        dispatchWork.HasOne<PaymentRow>()
+            .WithMany()
+            .HasForeignKey(row => row.PaymentId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var retrySchedules = modelBuilder.Entity<PaymentRetryScheduleRow>();
+        retrySchedules.ToTable("payment_retry_schedules").HasKey(row => new { row.PaymentReference, row.AttemptNumber });
+        retrySchedules.Property(row => row.PaymentReference).HasMaxLength(128);
+        retrySchedules.Property(row => row.BillerCode).HasMaxLength(64);
+        retrySchedules.Property(row => row.Status).HasMaxLength(32);
+        retrySchedules.HasIndex(row => new { row.Status, row.DueAtUtc });
+
+        var exposureBuckets = modelBuilder.Entity<DailyExposureBucketRow>();
+        exposureBuckets.ToTable("daily_exposure_buckets").HasKey(row => new { row.UserId, row.BusinessDate });
+        exposureBuckets.Property(row => row.ReservedAmount).HasPrecision(18, 2);
+        exposureBuckets.Property(row => row.ConsumedAmount).HasPrecision(18, 2);
+        exposureBuckets.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var exposureReservations = modelBuilder.Entity<DailyExposureReservationRow>();
+        exposureReservations.ToTable("daily_exposure_reservations").HasKey(row => row.PaymentId);
+        exposureReservations.Property(row => row.Amount).HasPrecision(18, 2);
+        exposureReservations.Property(row => row.Status).HasMaxLength(32);
+        exposureReservations.HasIndex(row => new { row.UserId, row.BusinessDate, row.Status });
+        exposureReservations.HasOne<PaymentRow>()
+            .WithMany()
+            .HasForeignKey(row => row.PaymentId)
+            .OnDelete(DeleteBehavior.Restrict);
+        exposureReservations.HasOne<UserRow>()
+            .WithMany()
+            .HasForeignKey(row => row.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var feeConfigs = modelBuilder.Entity<FeeAndLimitConfigRow>();
+        feeConfigs.ToTable("fee_and_limit_configs").HasKey(row => row.Id);
+        feeConfigs.Property(row => row.Scope).HasMaxLength(32);
+        feeConfigs.Property(row => row.RuleKey).HasMaxLength(128);
+        feeConfigs.Property(row => row.ConfigJson).HasColumnType("jsonb");
+        feeConfigs.HasIndex(row => new { row.Scope, row.RuleKey, row.Version }).IsUnique();
+
+        var refundRequests = modelBuilder.Entity<RefundRequestRow>();
+        refundRequests.ToTable("refund_requests").HasKey(row => row.DisputeId);
+        refundRequests.Property(row => row.DisputeId).HasMaxLength(64);
+        refundRequests.Property(row => row.PaymentReference).HasMaxLength(128);
+        refundRequests.Property(row => row.RequestedByActorId).HasMaxLength(128);
+        refundRequests.Property(row => row.Channel).HasMaxLength(32);
+        refundRequests.Property(row => row.RefundAmount).HasPrecision(18, 2);
+        refundRequests.Property(row => row.Reason).HasMaxLength(500);
+        refundRequests.Property(row => row.Status).HasMaxLength(32);
+        refundRequests.Property(row => row.CashReturnStatus).HasMaxLength(32);
+        refundRequests.Property(row => row.RefundReference).HasMaxLength(128);
+        refundRequests.Property(row => row.DecidedByActorId).HasMaxLength(128);
+        refundRequests.Property(row => row.DecisionReason).HasMaxLength(500);
+        refundRequests.HasIndex(row => new { row.PaymentReference, row.Status });
+
+        var reconciliationRuns = modelBuilder.Entity<ReconciliationRunRow>();
+        reconciliationRuns.ToTable("reconciliation_runs").HasKey(row => row.RunId);
+        reconciliationRuns.Property(row => row.RunId).HasMaxLength(64);
+        reconciliationRuns.Property(row => row.BillerCode).HasMaxLength(64);
+        reconciliationRuns.Property(row => row.FileId).HasMaxLength(128);
+        reconciliationRuns.Property(row => row.Sha256Digest).HasMaxLength(64);
+        reconciliationRuns.Property(row => row.Status).HasMaxLength(32);
+        reconciliationRuns.Property(row => row.SummaryJson).HasColumnType("jsonb");
+        reconciliationRuns.HasIndex(row => new { row.BillerCode, row.FileId }).IsUnique();
+
+        var settlementEvidence = modelBuilder.Entity<SettlementEvidenceRow>();
+        settlementEvidence.ToTable("settlement_evidence").HasKey(row => row.EvidenceKey);
+        settlementEvidence.Property(row => row.EvidenceKey).HasMaxLength(256);
+        settlementEvidence.Property(row => row.BillerCode).HasMaxLength(64);
+        settlementEvidence.Property(row => row.FileId).HasMaxLength(128);
+        settlementEvidence.Property(row => row.PaymentReference).HasMaxLength(128);
+        settlementEvidence.Property(row => row.Outcome).HasMaxLength(32);
+        settlementEvidence.HasIndex(row => new { row.BillerCode, row.FileId });
+        settlementEvidence.HasIndex(row => row.PaymentReference);
+
+        var discrepancies = modelBuilder.Entity<ReconciliationDiscrepancyRow>();
+        discrepancies.ToTable("reconciliation_discrepancies").HasKey(row => row.ConflictKey);
+        discrepancies.Property(row => row.ConflictKey).HasMaxLength(256);
+        discrepancies.Property(row => row.ConflictType).HasMaxLength(64);
+        discrepancies.Property(row => row.BillerCode).HasMaxLength(64);
+        discrepancies.Property(row => row.PaymentReference).HasMaxLength(128);
+        discrepancies.Property(row => row.Reason).HasMaxLength(500);
+        discrepancies.Property(row => row.Status).HasMaxLength(32);
+        discrepancies.Property(row => row.EvidenceSourcesJson).HasColumnType("jsonb");
+        discrepancies.Property(row => row.AssigneeActorId).HasMaxLength(128);
+        discrepancies.Property(row => row.ResolutionReason).HasMaxLength(500);
+        discrepancies.HasIndex(row => new { row.Status, row.OpenedAtUtc });
+
+        var reconciliationInbox = modelBuilder.Entity<ReconciliationConsumerInboxRow>();
+        reconciliationInbox.ToTable("reconciliation_consumer_inbox").HasKey(row => new { row.ConsumerName, row.EventId });
+        reconciliationInbox.Property(row => row.ConsumerName).HasMaxLength(128);
+        reconciliationInbox.Property(row => row.EventId).HasMaxLength(128);
     }
 
     private static ServiceRow SeedService(string biller, string code, string name, string mode, string field, string type) =>
@@ -524,7 +703,19 @@ internal sealed class PaymentRow
     public decimal Principal { get; init; }
     public decimal Fee { get; init; }
     public decimal Total { get; init; }
-    public decimal Commission { get; init; }
+    public decimal Commission { get; set; }
+    public string BillerCode { get; init; } = string.Empty;
+    public string ServiceCode { get; init; } = string.Empty;
+    public string AccountReference { get; init; } = string.Empty;
+    public string? InvoiceId { get; init; }
+    public string? BillingPeriod { get; init; }
+    public string QuoteId { get; init; } = string.Empty;
+    public string? RecipientPhone { get; init; }
+    public string PricingVersion { get; init; } = string.Empty;
+    public string RuleVersion { get; init; } = string.Empty;
+    public string? ExternalReference { get; set; }
+    public string? FailureReason { get; set; }
+    public DateTimeOffset? FirstUncertainAtUtc { get; set; }
 }
 
 internal sealed class TopUpRow
@@ -562,6 +753,164 @@ internal sealed class AccountRestrictionRow
     public required string Type { get; init; }
     public string? Reason { get; init; }
     public DateTimeOffset StartAt { get; init; }
-    public DateTimeOffset? EndAt { get; init; }
-    public DateTimeOffset? ClearedAt { get; init; }
+    public DateTimeOffset? EndAt { get; set; }
+    public DateTimeOffset? ClearedAt { get; set; }
+}
+
+internal sealed class QuoteRow
+{
+    public required string Id { get; init; }
+    public Guid PayerId { get; init; }
+    public required string Channel { get; init; }
+    public required string BillerCode { get; init; }
+    public required string ServiceCode { get; init; }
+    public required string AccountReference { get; init; }
+    public string? InvoiceId { get; init; }
+    public string? BillingPeriod { get; init; }
+    public decimal Principal { get; init; }
+    public decimal Fee { get; init; }
+    public decimal Total { get; init; }
+    public decimal Commission { get; init; }
+    public required string Currency { get; init; }
+    public required string PricingVersion { get; init; }
+    public required string RuleVersion { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset ExpiresAt { get; init; }
+    public DateTimeOffset? ConsumedAt { get; set; }
+}
+
+internal sealed class HoldRow
+{
+    public Guid PaymentId { get; init; }
+    public required string QuoteId { get; init; }
+    public Guid WalletId { get; init; }
+    public decimal Total { get; init; }
+    public required string Status { get; set; }
+    public DateTimeOffset AuthorizationDate { get; init; }
+    public DateTimeOffset? CapturedAt { get; set; }
+    public DateTimeOffset? ReleasedAt { get; set; }
+}
+
+internal sealed class PaymentStateTransitionRow
+{
+    public Guid PaymentId { get; init; }
+    public int Sequence { get; init; }
+    public required string FromState { get; init; }
+    public required string ToState { get; init; }
+    public string? EvidenceRef { get; init; }
+    public required string Reason { get; init; }
+    public DateTimeOffset AtUtc { get; init; }
+}
+
+internal sealed class DispatchWorkRow
+{
+    public Guid PaymentId { get; init; }
+    public required string PaymentReference { get; init; }
+    public required string Status { get; set; }
+    public DateTimeOffset? LeaseUntil { get; set; }
+    public int AttemptCount { get; set; }
+    public DateTimeOffset? LastAttemptAt { get; set; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+internal sealed class PaymentRetryScheduleRow
+{
+    public required string PaymentReference { get; init; }
+    public int AttemptNumber { get; init; }
+    public required string BillerCode { get; init; }
+    public DateTimeOffset DueAtUtc { get; init; }
+    public required string Status { get; set; }
+}
+
+internal sealed class DailyExposureBucketRow
+{
+    public Guid UserId { get; init; }
+    public DateOnly BusinessDate { get; init; }
+    public decimal ReservedAmount { get; set; }
+    public decimal ConsumedAmount { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+internal sealed class DailyExposureReservationRow
+{
+    public Guid PaymentId { get; init; }
+    public Guid UserId { get; init; }
+    public DateOnly BusinessDate { get; init; }
+    public decimal Amount { get; init; }
+    public required string Status { get; set; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset? ReleasedAt { get; set; }
+}
+
+internal sealed class FeeAndLimitConfigRow
+{
+    public Guid Id { get; init; }
+    public required string Scope { get; init; }
+    public required string RuleKey { get; init; }
+    public long Version { get; init; }
+    public required string ConfigJson { get; init; }
+    public DateTimeOffset EffectiveFrom { get; init; }
+    public DateTimeOffset? EffectiveUntil { get; set; }
+}
+
+internal sealed class RefundRequestRow
+{
+    public required string DisputeId { get; init; }
+    public required string PaymentReference { get; init; }
+    public required string RequestedByActorId { get; init; }
+    public required string Channel { get; init; }
+    public decimal RefundAmount { get; init; }
+    public required string Reason { get; init; }
+    public required string Status { get; set; }
+    public required string CashReturnStatus { get; set; }
+    public string? RefundReference { get; set; }
+    public string? DecidedByActorId { get; set; }
+    public string? DecisionReason { get; set; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset? DecidedAt { get; set; }
+}
+
+internal sealed class ReconciliationRunRow
+{
+    public required string RunId { get; init; }
+    public required string BillerCode { get; init; }
+    public required string FileId { get; init; }
+    public required string Sha256Digest { get; init; }
+    public required string Status { get; set; }
+    public string? SummaryJson { get; set; }
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset? CompletedAt { get; set; }
+}
+
+internal sealed class SettlementEvidenceRow
+{
+    public required string EvidenceKey { get; init; }
+    public required string BillerCode { get; init; }
+    public required string FileId { get; init; }
+    public int RowNumber { get; init; }
+    public required string PaymentReference { get; init; }
+    public required string Outcome { get; init; }
+    public DateTimeOffset RecordedAt { get; init; }
+}
+
+internal sealed class ReconciliationDiscrepancyRow
+{
+    public required string ConflictKey { get; init; }
+    public required string ConflictType { get; init; }
+    public required string BillerCode { get; init; }
+    public required string PaymentReference { get; init; }
+    public required string Reason { get; init; }
+    public required string Status { get; set; }
+    public required string EvidenceSourcesJson { get; set; }
+    public string? AssigneeActorId { get; set; }
+    public string? ResolutionReason { get; set; }
+    public DateTimeOffset OpenedAtUtc { get; init; }
+    public DateTimeOffset? ResolvedAtUtc { get; set; }
+}
+
+internal sealed class ReconciliationConsumerInboxRow
+{
+    public required string ConsumerName { get; init; }
+    public required string EventId { get; init; }
+    public DateTimeOffset? CompletedAt { get; set; }
 }

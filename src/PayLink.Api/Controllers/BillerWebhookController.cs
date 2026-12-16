@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayLink.Application.BillerIntegration;
+using PayLink.Application.Reconciliation;
 using PayLink.Infrastructure.BillerIntegration.TopUpNet;
 
 namespace PayLink.Api.Controllers;
@@ -11,6 +12,7 @@ namespace PayLink.Api.Controllers;
 [Route("api/webhooks")]
 public sealed class BillerWebhookController(
     IBillerCallbackInbox inbox,
+    BillerCallbackSettlementBridge settlementBridge,
     IConfiguration configuration,
     TimeProvider clock,
     ILogger<BillerWebhookController> logger) : ControllerBase
@@ -64,7 +66,28 @@ public sealed class BillerWebhookController(
         var evidence = new BillerCallbackEvidence("topupnet", parsed.EventId, parsed.PaymentReference,
             parsed.ExternalReference, parsed.Principal, parsed.Currency, parsed.Outcome == "success");
         var receipt = await inbox.RecordAsync(evidence, cancellationToken);
-        if (receipt != BillerCallbackReceipt.Received)
+        if (receipt == BillerCallbackReceipt.Received)
+        {
+            var decision = await settlementBridge.ApplyCallbackAsync(
+                new IncomingCallbackEvidence(
+                    evidence.BillerCode,
+                    evidence.EventId,
+                    evidence.PaymentReference,
+                    evidence.ExternalReference,
+                    evidence.Principal,
+                    evidence.Currency,
+                    evidence.Succeeded),
+                cancellationToken);
+            if (decision != PaymentEvidenceDecision.Applied)
+            {
+                logger.LogInformation(
+                    "TopUpNet callback {EventId} for payment {PaymentReference} resulted in {Decision}.",
+                    evidence.EventId,
+                    evidence.PaymentReference,
+                    decision);
+            }
+        }
+        else
         {
             logger.LogInformation("TopUpNet callback recorded as {Receipt}.", receipt);
         }
