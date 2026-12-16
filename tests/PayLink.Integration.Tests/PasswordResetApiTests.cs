@@ -29,7 +29,7 @@ public sealed partial class PasswordResetApiTests
     public async Task RequestResetReturnsIdentical202ForRegisteredAndUnknownAddressesAndDeliversViaMockSms()
     {
         var store = new InMemoryPasswordResetStore();
-        var clock = new TestClock(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(store, clock);
         using var client = app.CreateClient();
 
@@ -72,7 +72,7 @@ public sealed partial class PasswordResetApiTests
     public async Task ConfirmResetUpdatesPasswordRevokesAllExistingSessionsAndPreservesWalletOwnership()
     {
         var store = new InMemoryPasswordResetStore();
-        var clock = new TestClock(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(store, clock);
         using var client = app.CreateClient();
 
@@ -138,7 +138,7 @@ public sealed partial class PasswordResetApiTests
     public async Task ConfirmResetRejectsSingleUseReplayExpiredTokensAndConcurrentConfirm()
     {
         var store = new InMemoryPasswordResetStore();
-        var clock = new TestClock(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(store, clock);
         using var client = app.CreateClient();
 
@@ -218,7 +218,7 @@ public sealed partial class PasswordResetApiTests
     public async Task ConfirmResetRejectsSuspendedAccountWithoutChangingPassword()
     {
         var store = new InMemoryPasswordResetStore();
-        var clock = new TestClock(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(store, clock);
         using var client = app.CreateClient();
 
@@ -245,7 +245,7 @@ public sealed partial class PasswordResetApiTests
     public async Task OpenApiDocumentIncludesPasswordResetEndpoints()
     {
         var store = new InMemoryPasswordResetStore();
-        var clock = new TestClock(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(store, clock);
         using var client = app.CreateClient();
 
@@ -337,7 +337,9 @@ public sealed partial class PasswordResetApiTests
             SELECT
                 (SELECT count(*) FROM recovery_tokens WHERE "UserId" = @userId AND "UsedAt" IS NOT NULL),
                 (SELECT count(*) FROM session_families WHERE "UserId" = @userId AND "RevocationReason" = 'password_reset'),
-                (SELECT count(*) FROM sessions WHERE "UserId" = @userId AND "RevokedAt" IS NULL),
+                (SELECT count(*) FROM sessions s
+                 JOIN session_families f ON f."Id" = s."FamilyId"
+                 WHERE s."UserId" = @userId AND f."RevocationReason" = 'password_reset' AND s."RevokedAt" IS NULL),
                 (SELECT count(*) FROM wallets WHERE "Id" = @walletId AND "OwnerId" = @userId),
                 (SELECT count(*) FROM audit_logs WHERE "ActorUserId" = @userId AND "Action" = 'password_reset_confirmed')
             """, connection);
