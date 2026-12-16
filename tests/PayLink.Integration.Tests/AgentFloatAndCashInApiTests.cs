@@ -511,20 +511,20 @@ public sealed class AgentFloatAndCashInApiTests
         }
 
         public Task<AccountRegistrationOutcome> CreateAgentWithFloatAndAuditAsync(
-            NewAgentAccount agent,
+            NewAgentAccount account,
             AgentProvisioningAuditEntry audit,
             CancellationToken cancellationToken)
         {
             lock (gate)
             {
                 var outcome = InsertUserAndWallet(
-                    agent.UserId, agent.WalletId, agent.Name, agent.Email, agent.Phone,
-                    agent.PasswordHash, agent.Role, agent.KycTier, agent.Status, agent.CreatedAt);
+                    account.UserId, account.WalletId, account.Name, account.Email, account.Phone,
+                    account.PasswordHash, account.Role, account.KycTier, account.Status, account.CreatedAt);
                 if (outcome == AccountRegistrationOutcome.Created)
                 {
                     audits.Add(new AuditEventView(
                         audit.AuditId, audit.ActorUserId, null, audit.EntityType, audit.EntityRef,
-                        audit.Action, "Admin provisioned verified agent", audit.CorrelationId,
+                        audit.Action, "admin_agent_provisioned", audit.CorrelationId,
                         null, null, audit.OccurredAt));
                 }
 

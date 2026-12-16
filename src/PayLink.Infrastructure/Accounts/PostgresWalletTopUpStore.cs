@@ -16,10 +16,10 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
         string key,
         CancellationToken cancellationToken)
     {
-        var actor = actorId.ToString("D");
+        var actorIdText = actorId.ToString("D");
         var row = await database.IdempotencyRecords.AsNoTracking()
             .SingleOrDefaultAsync(
-                item => item.ActorId == actor && item.Operation == operation && item.IdempotencyKey == key,
+                item => item.ActorId == actorIdText && item.Operation == operation && item.IdempotencyKey == key,
                 cancellationToken);
 
         return row is null
@@ -134,18 +134,15 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
             CreatedAt = request.OccurredAtUtc
         });
 
-        database.IdempotencyRecords.Add(new IdempotencyRecordRow
-        {
-            ActorId = request.ActorUserId.ToString("D"),
-            Operation = WalletTopUpService.CardTopUpOperation,
-            IdempotencyKey = request.IdempotencyKey,
-            IntentFingerprint = request.IntentHash,
-            PaymentReference = request.Status == TopUpStatus.Confirmed ? request.Reference : string.Empty,
-            Location = request.Status == TopUpStatus.Confirmed ? $"/api/wallets/me/topups/{request.Reference}" : string.Empty,
-            StatusCode = request.ResponseStatus,
-            ResponseBody = responseBody,
-            CreatedAtUtc = request.OccurredAtUtc
-        });
+        database.IdempotencyRecords.Add(BuildIdempotencyRow(
+            request.ActorUserId,
+            WalletTopUpService.CardTopUpOperation,
+            request.IdempotencyKey,
+            request.IntentHash,
+            request.ResponseStatus,
+            request.Status == TopUpStatus.Confirmed ? request.Reference : null,
+            responseBody,
+            request.OccurredAtUtc));
 
         if (request.Status == TopUpStatus.Confirmed)
         {
@@ -306,18 +303,15 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
             CreatedAt = request.OccurredAtUtc
         });
 
-        database.IdempotencyRecords.Add(new IdempotencyRecordRow
-        {
-            ActorId = request.AgentUserId.ToString("D"),
-            Operation = WalletTopUpService.AgentCashInOperation,
-            IdempotencyKey = request.IdempotencyKey,
-            IntentFingerprint = request.IntentHash,
-            PaymentReference = request.Reference,
-            Location = $"/api/wallets/me/topups/{request.Reference}",
-            StatusCode = 201,
-            ResponseBody = responseBody,
-            CreatedAtUtc = request.OccurredAtUtc
-        });
+        database.IdempotencyRecords.Add(BuildIdempotencyRow(
+            request.AgentUserId,
+            WalletTopUpService.AgentCashInOperation,
+            request.IdempotencyKey,
+            request.IntentHash,
+            statusCode: 201,
+            request.Reference,
+            responseBody,
+            request.OccurredAtUtc));
 
         database.AuditLogs.Add(new AuditLogRow
         {
@@ -405,6 +399,30 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
             await PostgresLedgerHelper.LockWalletAsync(database, walletId, cancellationToken);
         }
     }
+
+    private static IdempotencyRecordRow BuildIdempotencyRow(
+        Guid actorId,
+        string operation,
+        string key,
+        string intentHash,
+        int statusCode,
+        string? topUpReference,
+        string responseBody,
+        DateTimeOffset createdAtUtc) =>
+        new()
+        {
+            ActorId = actorId.ToString("D"),
+            Operation = operation,
+            IdempotencyKey = key,
+            IntentFingerprint = intentHash,
+            StatusCode = statusCode,
+            PaymentReference = topUpReference ?? string.Empty,
+            Location = statusCode == 201 && !string.IsNullOrWhiteSpace(topUpReference)
+                ? $"/api/wallets/me/topups/{topUpReference}"
+                : string.Empty,
+            ResponseBody = responseBody,
+            CreatedAtUtc = createdAtUtc
+        };
 
     private async Task<decimal> ComputeAvailableBalanceAsync(Guid walletId, CancellationToken cancellationToken)
     {
