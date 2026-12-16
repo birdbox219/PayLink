@@ -127,9 +127,12 @@ builder.Services.AddScoped(services => new PaymentOutcomeEventConsumer(
 builder.Services.AddHostedService<OutboxPublisherWorker>();
 builder.Services.AddHostedService<RabbitMqNotificationConsumerWorker>();
 
-var paymentWorkerOptions = new PaymentWorkerOptions();
-builder.Configuration.GetSection(PaymentWorkerOptions.SectionName).Bind(paymentWorkerOptions);
-builder.Services.AddSingleton(paymentWorkerOptions);
+builder.Services.AddSingleton(services =>
+{
+    var options = new PaymentWorkerOptions();
+    services.GetRequiredService<IConfiguration>().GetSection(PaymentWorkerOptions.SectionName).Bind(options);
+    return options;
+});
 builder.Services.AddSingleton<PaymentDispatchSignal>();
 builder.Services.AddScoped<IServiceCatalogReader, PostgresServiceCatalogReader>();
 builder.Services.AddScoped<IPricingRuleReader, SrsPricingRuleReader>();

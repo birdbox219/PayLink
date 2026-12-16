@@ -162,6 +162,7 @@ public sealed class PaymentRuntimeIntegrationTests
         Assert.Equal("352.50", walletBeforeDispatch.GetProperty("heldBalance").GetString());
 
         // 3. Run durable dispatch cycle -> Completed & captured
+        Assert.False(app.Services.GetRequiredService<PaymentWorkerOptions>().EnableBackgroundWorker);
         var worker = app.Services.GetServices<IHostedService>().OfType<PaymentDispatchWorker>().Single();
         await worker.RunCycleAsync(CancellationToken.None);
 
@@ -235,6 +236,7 @@ public sealed class PaymentRuntimeIntegrationTests
         var paymentRef = (await payResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reference").GetString()!;
 
         // 2. Dispatch refusal -> Failed -> Refunded, full hold returned
+        Assert.False(app.Services.GetRequiredService<PaymentWorkerOptions>().EnableBackgroundWorker);
         var worker = app.Services.GetServices<IHostedService>().OfType<PaymentDispatchWorker>().Single();
         await worker.RunCycleAsync(CancellationToken.None);
 
