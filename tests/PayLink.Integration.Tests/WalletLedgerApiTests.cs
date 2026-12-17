@@ -206,7 +206,8 @@ public sealed class WalletLedgerApiTests
                 INSERT INTO posting_accounts ("Id", "WalletId", "Kind", "Code", "Currency")
                 VALUES
                     (@paAvail, @w, 'Available', @codeAvail, 'EGP'),
-                    (@paHeld, @w, 'Held', @codeHeld, 'EGP');
+                    (@paHeld, @w, 'Held', @codeHeld, 'EGP'),
+                    (@paClear, NULL, 'FundingClearing', @codeClear, 'EGP');
 
                 INSERT INTO journals ("Id", "EventReference", "Kind", "PaymentId", "Currency", "PostedAt")
                 VALUES
@@ -217,6 +218,7 @@ public sealed class WalletLedgerApiTests
                 INSERT INTO ledger_entries ("JournalId", "LineNo", "PostingAccountId", "SignedAmount")
                 VALUES
                     (@j1, 1, @paAvail, 500.00),
+                    (@j1, 2, @paClear, -500.00),
                     (@j2, 1, @paAvail, -352.50),
                     (@j2, 2, @paHeld, 352.50),
                     (@j3, 1, @paAvail, 352.50),
@@ -228,6 +230,8 @@ public sealed class WalletLedgerApiTests
             seed.Parameters.AddWithValue("w", walletId);
             seed.Parameters.AddWithValue("paAvail", availAccountId);
             seed.Parameters.AddWithValue("paHeld", heldAccountId);
+            seed.Parameters.AddWithValue("paClear", Guid.NewGuid());
+            seed.Parameters.AddWithValue("codeClear", $"funding:clearing:{walletId:N}");
             seed.Parameters.AddWithValue("codeAvail", $"wallet:{walletId:N}:available");
             seed.Parameters.AddWithValue("codeHeld", $"wallet:{walletId:N}:held");
             seed.Parameters.AddWithValue("j1", j1);
