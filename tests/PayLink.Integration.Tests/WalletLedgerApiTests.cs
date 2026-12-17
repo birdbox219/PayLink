@@ -424,7 +424,7 @@ public sealed class WalletLedgerApiTests
         public Task<PaymentSummaryView?> GetPaymentByReferenceAsync(string reference, CancellationToken cancellationToken) =>
             Task.FromResult<PaymentSummaryView?>(null);
 
-        public Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken, AuditFilter? filter = null) =>
             Task.FromResult<IReadOnlyList<AuditEventView>>([]);
     }
 

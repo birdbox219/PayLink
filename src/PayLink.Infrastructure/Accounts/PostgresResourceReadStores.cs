@@ -180,24 +180,25 @@ public sealed class PostgresAuditReadStore(PayLinkDbContext database) : IAuditRe
 {
     public async Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(
         int limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, AuditFilter? filter = null)
     {
-        return await database.AuditLogs.AsNoTracking()
-            .OrderByDescending(row => row.AtUtc)
-            .ThenByDescending(row => row.Id)
-            .Take(limit)
-            .Select(row => new AuditEventView(
-                row.Id,
-                row.ActorUserId,
-                row.ActorJob,
-                row.EntityType,
-                row.EntityRef,
-                row.Action,
-                row.Reason,
-                row.CorrelationId,
-                row.MaskedBefore,
-                row.MaskedAfter,
-                row.AtUtc))
-            .ToListAsync(cancellationToken);
+        var rows = database.AuditLogs.AsNoTracking();
+        if (filter?.FromUtc is { } start) rows = rows.Where(r => r.AtUtc >= start);
+        if (filter?.ToUtc is { } end) rows = rows.Where(r => r.AtUtc < end);
+        if (filter?.EntityType is { } type) rows = rows.Where(r => r.EntityType == type);
+        if (filter?.EntityRef is { } subject) rows = rows.Where(r => r.EntityRef == subject);
+        if (filter?.CorrelationId is { } correlation) rows = rows.Where(r => r.CorrelationId == correlation);
+        if (filter?.BeforeUtc is { } at && filter.BeforeId is { } id)
+            rows = rows.Where(r => r.AtUtc < at || (r.AtUtc == at && r.Id.CompareTo(id) < 0));
+
+        var page = await rows.OrderByDescending(r => r.AtUtc).ThenByDescending(r => r.Id)
+            .Take(limit).ToListAsync(cancellationToken);
+
+        // Apply the same policy to historical records without modifying immutable evidence.
+        return page.Select(r => new AuditEventView(r.Id, r.ActorUserId,
+            r.ActorJob is null ? null : AuditMask.Reference(r.ActorJob), r.EntityType,
+            AuditMask.Reference(r.EntityRef), r.Action, AuditMask.Reason(r.Action, r.Reason),
+            r.CorrelationId is null ? null : AuditMask.Reference(r.CorrelationId),
+            AuditMask.Changes(r.MaskedBefore), AuditMask.Changes(r.MaskedAfter), r.AtUtc)).ToArray();
     }
 }

@@ -24,9 +24,12 @@ public interface IPaymentReadStore
     Task<PaymentSummaryView?> GetPaymentByReferenceAsync(string reference, CancellationToken cancellationToken);
 }
 
+public sealed record AuditFilter(DateTimeOffset? FromUtc, DateTimeOffset? ToUtc, string? EntityType,
+    string? EntityRef, string? CorrelationId, DateTimeOffset? BeforeUtc, Guid? BeforeId);
+
 public interface IAuditReadStore
 {
-    Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken, AuditFilter? filter = null);
 }
 
 public sealed record WalletSummary(

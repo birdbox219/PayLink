@@ -62,7 +62,7 @@ public sealed class PostgresBillerCatalog(PayLinkDbContext database, IBillerAdap
         row.Name = biller.Name;
         row.Active = biller.Active;
         row.Version++;
-        Audit(actor, biller.Code, expectedVersion, biller with { Version = row.Version });
+        Audit(actor, biller.Code, expectedVersion, row.Active, row.Version);
         return await CommitAsync(cancellationToken);
     }
 
@@ -104,18 +104,18 @@ public sealed class PostgresBillerCatalog(PayLinkDbContext database, IBillerAdap
         row.Maximum = definition.Maximum;
         row.InputFields = fields;
         row.Version++;
-        Audit(actor, $"{service.BillerCode}/{service.Code}", expectedVersion, service with { Version = row.Version });
+        Audit(actor, $"{service.BillerCode}/{service.Code}", expectedVersion, row.Active, row.Version);
         return await CommitAsync(cancellationToken);
     }
 
-    private void Audit<T>(string actor, string subject, long? expectedVersion, T snapshot) =>
+    private void Audit(string actor, string subject, long? expectedVersion, bool active, long version) =>
         database.CatalogAudit.Add(new CatalogAuditRow
         {
             Id = Guid.NewGuid(),
             Actor = actor,
             Subject = subject,
             Action = expectedVersion is null ? "create" : "update",
-            Snapshot = JsonSerializer.Serialize(snapshot),
+            Snapshot = JsonSerializer.Serialize(new { active, version }),
             OccurredAt = clock.GetUtcNow()
         });
 

@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace PayLink.Infrastructure.Persistence;
 
-public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options) : DbContext(options)
+public sealed partial class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options, AuditOrigin? auditOrigin = null) : DbContext(options)
 {
     internal DbSet<BillerRow> Billers => Set<BillerRow>();
     internal DbSet<ServiceRow> Services => Set<ServiceRow>();
@@ -626,17 +626,17 @@ internal sealed class KycRequestRow
 
 internal sealed class AuditLogRow
 {
-    public Guid Id { get; init; }
-    public Guid? ActorUserId { get; init; }
-    public string? ActorJob { get; init; }
-    public required string EntityType { get; init; }
-    public required string EntityRef { get; init; }
-    public string? CorrelationId { get; init; }
-    public DateTimeOffset AtUtc { get; init; }
-    public required string Action { get; init; }
-    public string? Reason { get; init; }
-    public string? MaskedBefore { get; init; }
-    public string? MaskedAfter { get; init; }
+    public Guid Id { get; set; }
+    public Guid? ActorUserId { get; set; }
+    public string? ActorJob { get; set; }
+    public required string EntityType { get; set; }
+    public required string EntityRef { get; set; }
+    public string? CorrelationId { get; set; }
+    public DateTimeOffset AtUtc { get; set; }
+    public required string Action { get; set; }
+    public string? Reason { get; set; }
+    public string? MaskedBefore { get; set; }
+    public string? MaskedAfter { get; set; }
 }
 
 internal sealed class PostingAccountRow
