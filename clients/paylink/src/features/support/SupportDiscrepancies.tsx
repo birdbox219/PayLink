@@ -13,13 +13,33 @@ type DiscrepancyCase = {
   billerCode: string;
   paymentReference: string;
   reason: string;
-  status: DiscrepancyDisposition;
+  status: DiscrepancyDisposition | number;
   evidenceSources: string[];
   assigneeActorId: string | null;
   resolutionReason: string | null;
   openedAtUtc: string;
   resolvedAtUtc: string | null;
 };
+
+const INT_TO_DISPOSITION: Record<number, DiscrepancyDisposition> = {
+  0: "Open",
+  1: "ConfirmedExternalMismatch",
+  2: "ResolvedByManualEvidence",
+  3: "CompensatingRefundAuthorized",
+};
+
+const DISPOSITION_TO_INT: Record<Exclude<DiscrepancyDisposition, "Open">, number> = {
+  ConfirmedExternalMismatch: 1,
+  ResolvedByManualEvidence: 2,
+  CompensatingRefundAuthorized: 3,
+};
+
+function normalizeDisposition(status: DiscrepancyDisposition | number): DiscrepancyDisposition {
+  if (typeof status === "number") {
+    return INT_TO_DISPOSITION[status] ?? "Open";
+  }
+  return status;
+}
 
 /** Render inside the authenticated support/admin shell; request attaches the current access token. */
 export function SupportDiscrepancies({ request }: {
@@ -73,7 +93,7 @@ export function SupportDiscrepancies({ request }: {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ disposition, reason: reason.trim() }),
+          body: JSON.stringify({ disposition: DISPOSITION_TO_INT[disposition], reason: reason.trim() }),
         }
       );
       if (!response.ok) {
@@ -117,40 +137,45 @@ export function SupportDiscrepancies({ request }: {
       {!loading && cases.length === 0 && <p>No discrepancy cases match this filter.</p>}
 
       {!loading && cases.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>Conflict Key</th>
-              <th>Biller / Payment</th>
-              <th>Type &amp; Reason</th>
-              <th>Evidence Sources</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cases.map((item) => (
-              <tr key={item.conflictKey}>
-                <td>{item.conflictKey}</td>
-                <td>{item.billerCode} / {item.paymentReference}</td>
-                <td>
-                  <strong>{item.conflictType}</strong>: {item.reason}
-                </td>
-                <td>{item.evidenceSources.join(", ")}</td>
-                <td>{item.status}</td>
-                <td>
-                  {item.status === "Open" ? (
-                    <button type="button" onClick={() => { setSelectedKey(item.conflictKey); setNotice(""); setError(""); }}>
-                      Investigate
-                    </button>
-                  ) : (
-                    <span>{item.resolutionReason ?? "Resolved"}</span>
-                  )}
-                </td>
+        <div className="table-wrapper" tabIndex={0} role="region" aria-label="Settlement discrepancy cases">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Conflict Key</th>
+                <th scope="col">Biller / Payment</th>
+                <th scope="col">Type &amp; Reason</th>
+                <th scope="col">Evidence Sources</th>
+                <th scope="col">Status</th>
+                <th scope="col">Action</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {cases.map((item) => {
+                const statusName = normalizeDisposition(item.status);
+                return (
+                  <tr key={item.conflictKey}>
+                    <td data-label="Conflict Key">{item.conflictKey}</td>
+                    <td data-label="Biller / Payment">{item.billerCode} / {item.paymentReference}</td>
+                    <td data-label="Type & Reason">
+                      <strong>{item.conflictType}</strong>: {item.reason}
+                    </td>
+                    <td data-label="Evidence Sources">{item.evidenceSources.join(", ")}</td>
+                    <td data-label="Status">{statusName}</td>
+                    <td data-label="Action">
+                      {statusName === "Open" ? (
+                        <button type="button" onClick={() => { setSelectedKey(item.conflictKey); setNotice(""); setError(""); }}>
+                          Investigate
+                        </button>
+                      ) : (
+                        <span>{item.resolutionReason ?? "Resolved"}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {selectedKey && (

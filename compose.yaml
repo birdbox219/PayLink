@@ -73,6 +73,14 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
+  paylink-web:
+    build: ./clients/paylink
+    depends_on:
+      paylink-api:
+        condition: service_started
+    ports:
+      - "127.0.0.1:3000:8080"
+
   electroco-mock:
     build: ./mocks/PayLink.MockBillerHost
     environment:

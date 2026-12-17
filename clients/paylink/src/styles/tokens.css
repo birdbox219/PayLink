@@ -1,0 +1,52 @@
+/* PayLink Design System Tokens
+ * Palette from frontend_plan_paylink.md + WCAG AA+ accessible pairings
+ */
+:root {
+  /* Required Brand Palette */
+  --cornflower-blue: #519fffff;
+  --honeydew: #e9fff3ff;
+  --dark-cyan: #048a81ff;
+  --rosy-taupe: #cda2abff;
+  --blush-pop: #edadc7ff;
+
+  /* HSL variants */
+  --cornflower-blue-hsl: hsla(213, 100%, 66%, 1);
+  --honeydew-hsl: hsla(147, 100%, 96%, 1);
+  --dark-cyan-hsl: hsla(176, 94%, 28%, 1);
+  --rosy-taupe-hsl: hsla(347, 30%, 72%, 1);
+  --blush-pop-hsl: hsla(336, 64%, 80%, 1);
+
+  /* Accessible derived ink & surface tokens (>= 4.5:1 contrast) */
+  --ink: #0f2424;
+  --ink-muted: #395352;
+  --surface: #ffffff;
+  --surface-tint: #f3fcf7;
+  --surface-elevated: #ffffff;
+  --border: rgba(4, 138, 129, 0.24);
+  --border-strong: rgba(15, 36, 36, 0.24);
+
+  --dark-cyan-ink: #036962;
+  --dark-cyan-bg: #e1f7f4;
+  --cornflower-ink: #0b448a;
+  --cornflower-bg: #ebf4ff;
+  --blush-ink: #6e1d37;
+  --blush-bg: #fdf1f5;
+  --rosy-ink: #5a2b36;
+  --rosy-bg: #f9eff2;
+  --danger-ink: #8f1d1d;
+  --danger-bg: #fdecec;
+  --focus-ring: #036962;
+
+  /* Typography */
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "DM Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Layout & Radius */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --shadow-sm: 0 2px 10px rgba(15, 36, 36, 0.05);
+  --shadow-md: 0 10px 30px rgba(15, 36, 36, 0.08);
+  --content-max: 72rem;
+}
