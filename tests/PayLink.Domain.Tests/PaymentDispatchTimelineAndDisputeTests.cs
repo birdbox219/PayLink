@@ -99,19 +99,19 @@ public sealed class PaymentDispatchTimelineAndDisputeTests
         Assert.NotNull(timeline);
         Assert.Equal("+2010****78", timeline.MaskedRecipientPhone);
 
-        var dispute = await service.RequestDisputeAsync("agent-1", payment.Reference, "Customer paid wrong meter");
+        var dispute = await service.RequestDisputeAsync("agent-1", payment.Reference, "Customer paid wrong meter", "request");
         Assert.Equal(CashReturnStatus.AwaitingCashReturn, dispute.CashReturnStatus);
 
-        var approved1 = await service.ApproveDisputeAsync(dispute.DisputeId, "support-1", "Verified biller reversal");
-        var approved2 = await service.ApproveDisputeAsync(dispute.DisputeId, "support-2", "Duplicate click");
+        var approved1 = await service.ApproveDisputeAsync(dispute.DisputeId, "support-1", "Verified biller reversal", RefundFunding.BillerReversal, "approve");
+        var approved2 = await service.ApproveDisputeAsync(dispute.DisputeId, "support-2", "Duplicate click", RefundFunding.BillerReversal, "retry");
 
         Assert.Equal(DisputeStatus.Approved, approved1.Status);
         Assert.Equal(approved1.RefundReference, approved2.RefundReference);
         Assert.Equal(1, compensation.Calls);
         Assert.Equal(PaymentStateKind.Completed, payment.StateKind); // Terminal state never changes.
 
-        await Assert.ThrowsAsync<DisputeWorkflowException>(() => service.AcknowledgeRetailCashReturnAsync(dispute.DisputeId, "other-agent"));
-        var cashReturned = await service.AcknowledgeRetailCashReturnAsync(dispute.DisputeId, "agent-1");
+        await Assert.ThrowsAsync<DisputeWorkflowException>(() => service.AcknowledgeRetailCashReturnAsync(dispute.DisputeId, "other-agent", "cash-1", "cash-return"));
+        var cashReturned = await service.AcknowledgeRetailCashReturnAsync(dispute.DisputeId, "agent-1", "cash-1", "cash-return");
         Assert.Equal(CashReturnStatus.CashReturned, cashReturned.CashReturnStatus);
     }
 
@@ -154,6 +154,8 @@ public sealed class PaymentDispatchTimelineAndDisputeTests
 
     private sealed class InMemoryDisputeAndTimelineStore(Payment payment) : IPaymentTimelineReader, IDisputeCaseStore
     {
+        public Task<CompletedDisputeCase> ExecuteExclusiveAsync(RefundCommand command, Func<Task<CompletedDisputeCase>> operation, CancellationToken ct) => operation();
+
         private readonly Dictionary<string, CompletedDisputeCase> _cases = [];
 
         public Task<PaymentTimelineView?> GetTimelineAsync(string paymentReference, CancellationToken cancellationToken = default)
@@ -187,7 +189,7 @@ public sealed class PaymentDispatchTimelineAndDisputeTests
     {
         public int Calls { get; private set; }
         public Task<string> PostCompletedRefundAsync(string disputeId, string paymentReference, string fundingWalletId,
-            decimal principal, decimal fee, decimal commission, string approvedByActorId, string reason, CancellationToken cancellationToken = default)
+            decimal principal, decimal fee, decimal commission, string approvedByActorId, string reason, RefundFunding funding, CancellationToken cancellationToken = default)
         {
             Calls++;
             return Task.FromResult($"REF-{disputeId}");

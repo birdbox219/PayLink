@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using PayLink.Application.Events;
 using PayLink.Application.Payments;
 using PayLink.Domain.Payments;
+using PayLink.Infrastructure.Accounts;
 using PayLink.Infrastructure.Persistence;
 
 namespace PayLink.Infrastructure.Payments;
@@ -133,6 +134,8 @@ public sealed class PostgresPaymentDispatchStore(
                 database, "CommissionExpense", "system:commission-expense", currency, cancellationToken);
             lines.Add(new(commissionExpense.Id, -row.Commission));
             lines.Add(new(availableAccount.Id, row.Commission));
+            await PostgresRefundPosting.RecoverAsync(database, row.FundingWalletId, row.Commission,
+                $"CAP-{row.Reference}", atUtc, cancellationToken);
         }
 
         PostgresLedgerHelper.StageBalancedJournal(

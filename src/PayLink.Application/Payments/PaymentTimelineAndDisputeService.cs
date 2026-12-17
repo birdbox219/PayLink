@@ -35,6 +35,7 @@ public interface IPaymentTimelineReader
     Task<IReadOnlyList<Payment>> GetPayerHistoryAsync(string payerId, int limit = 25, CancellationToken cancellationToken = default);
 }
 
+public enum RefundFunding { BillerReversal, PayLinkRedress }
 public enum DisputeStatus { Pending, Approved, Declined }
 public enum CashReturnStatus { NotApplicable, AwaitingCashReturn, CashReturned }
 
@@ -51,7 +52,9 @@ public sealed record CompletedDisputeCase(
     string? DecidedByActorId,
     string? DecisionReason,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? DecidedAtUtc);
+    DateTimeOffset? DecidedAtUtc,
+    string? FundingBasis = null,
+    string? CashReturnReference = null);
 
 /// <summary>Yehia's Accounts & Wallet compensation boundary called once per approved post-completion dispute.</summary>
 public interface IPaymentCompensationPort
@@ -65,11 +68,20 @@ public interface IPaymentCompensationPort
         decimal commission,
         string approvedByActorId,
         string reason,
+        RefundFunding funding,
         CancellationToken cancellationToken = default);
+}
+
+public sealed record RefundCommand(string Actor, string Operation, string Key, string Resource, string Evidence, RefundFunding? Funding = null);
+
+public interface IRefundQueries
+{
+    Task<IReadOnlyList<CompletedDisputeCase>> ListAsync(string? paymentReference, string? owner, int offset, CancellationToken ct);
 }
 
 public interface IDisputeCaseStore
 {
+    Task<CompletedDisputeCase> ExecuteExclusiveAsync(RefundCommand command, Func<Task<CompletedDisputeCase>> operation, CancellationToken ct);
     Task<Payment?> FindPaymentAsync(string paymentReference, CancellationToken cancellationToken = default);
     Task<CompletedDisputeCase?> FindByIdAsync(string disputeId, CancellationToken cancellationToken = default);
     Task<CompletedDisputeCase?> FindActiveOrApprovedForPaymentAsync(string paymentReference, CancellationToken cancellationToken = default);
@@ -103,7 +115,12 @@ public sealed class PaymentTimelineAndDisputeService(
         return view with { MaskedRecipientPhone = masked };
     }
 
-    public async Task<CompletedDisputeCase> RequestDisputeAsync(
+    public Task<CompletedDisputeCase> RequestDisputeAsync(
+        string payerId, string paymentReference, string reason, string key, CancellationToken cancellationToken = default) =>
+        disputeStore.ExecuteExclusiveAsync(new RefundCommand(payerId, "RefundRequest", key, paymentReference.Trim(), reason.Trim()),
+            () => RequestCoreAsync(payerId, paymentReference, reason, cancellationToken), cancellationToken);
+
+    private async Task<CompletedDisputeCase> RequestCoreAsync(
         string payerId,
         string paymentReference,
         string reason,
@@ -127,7 +144,7 @@ public sealed class PaymentTimelineAndDisputeService(
             return existing;
 
         var dispute = new CompletedDisputeCase(
-            $"DSP-{Guid.NewGuid():N}"[..14].ToUpperInvariant(),
+            $"DSP-{Guid.NewGuid():N}".ToUpperInvariant(),
             payment.Reference,
             payerId,
             payment.Channel,
@@ -145,10 +162,17 @@ public sealed class PaymentTimelineAndDisputeService(
         return dispute;
     }
 
-    public async Task<CompletedDisputeCase> ApproveDisputeAsync(
+    public Task<CompletedDisputeCase> ApproveDisputeAsync(
+        string disputeId, string supportActorId, string evidenceReason,
+        RefundFunding funding, string key, CancellationToken cancellationToken = default) =>
+        disputeStore.ExecuteExclusiveAsync(new RefundCommand(supportActorId, "RefundApprove", key, disputeId.Trim(), evidenceReason.Trim(), funding),
+            () => ApproveCoreAsync(disputeId, supportActorId, evidenceReason, funding, cancellationToken), cancellationToken);
+
+    private async Task<CompletedDisputeCase> ApproveCoreAsync(
         string disputeId,
         string supportActorId,
         string evidenceReason,
+        RefundFunding funding,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(disputeId);
@@ -159,7 +183,11 @@ public sealed class PaymentTimelineAndDisputeService(
             ?? throw new DisputeWorkflowException("Dispute case was not found.");
 
         if (dispute.Status == DisputeStatus.Approved)
-            return dispute; // Repeated approval cannot credit twice.
+        {
+            if (dispute.FundingBasis != funding.ToString())
+                throw new DisputeWorkflowException("An approved refund cannot change funding basis.");
+            return dispute;
+        }
 
         if (dispute.Status == DisputeStatus.Declined)
             throw new DisputeWorkflowException("A declined dispute cannot be approved.");
@@ -170,6 +198,9 @@ public sealed class PaymentTimelineAndDisputeService(
         if (payment.StateKind != PaymentStateKind.Completed)
             throw new DisputeWorkflowException("Payment must remain in Completed state for a post-completion refund.");
 
+        if (payment.PayerId != dispute.RequestedByActorId || payment.Total != dispute.RefundAmount || payment.Channel != dispute.Channel)
+            throw new DisputeWorkflowException("Dispute does not match the original payment.");
+
         var refundRef = await compensationPort.PostCompletedRefundAsync(
             dispute.DisputeId,
             payment.Reference,
@@ -179,12 +210,14 @@ public sealed class PaymentTimelineAndDisputeService(
             payment.Commission,
             supportActorId,
             evidenceReason.Trim(),
+            funding,
             cancellationToken);
 
         var updated = dispute with
         {
             Status = DisputeStatus.Approved,
             RefundReference = refundRef,
+            FundingBasis = funding.ToString(),
             DecidedByActorId = supportActorId,
             DecisionReason = evidenceReason.Trim(),
             DecidedAtUtc = clock.GetUtcNow()
@@ -194,7 +227,12 @@ public sealed class PaymentTimelineAndDisputeService(
         return updated;
     }
 
-    public async Task<CompletedDisputeCase> DeclineDisputeAsync(
+    public Task<CompletedDisputeCase> DeclineDisputeAsync(
+        string disputeId, string supportActorId, string reason, string key, CancellationToken cancellationToken = default) =>
+        disputeStore.ExecuteExclusiveAsync(new RefundCommand(supportActorId, "RefundDecline", key, disputeId.Trim(), reason.Trim()),
+            () => DeclineCoreAsync(disputeId, supportActorId, reason, cancellationToken), cancellationToken);
+
+    private async Task<CompletedDisputeCase> DeclineCoreAsync(
         string disputeId,
         string supportActorId,
         string reason,
@@ -207,6 +245,8 @@ public sealed class PaymentTimelineAndDisputeService(
         var dispute = await disputeStore.FindByIdAsync(disputeId.Trim(), cancellationToken)
             ?? throw new DisputeWorkflowException("Dispute case was not found.");
 
+        if (dispute.Status == DisputeStatus.Approved)
+            throw new DisputeWorkflowException("An approved refund cannot be declined.");
         if (dispute.Status != DisputeStatus.Pending)
             return dispute;
 
@@ -223,9 +263,15 @@ public sealed class PaymentTimelineAndDisputeService(
         return updated;
     }
 
-    public async Task<CompletedDisputeCase> AcknowledgeRetailCashReturnAsync(
+    public Task<CompletedDisputeCase> AcknowledgeRetailCashReturnAsync(
+        string disputeId, string agentActorId, string cashReference, string key, CancellationToken cancellationToken = default) =>
+        disputeStore.ExecuteExclusiveAsync(new RefundCommand(agentActorId, "RefundCash", key, disputeId.Trim(), cashReference.Trim()),
+            () => CashCoreAsync(disputeId, agentActorId, cashReference, cancellationToken), cancellationToken);
+
+    private async Task<CompletedDisputeCase> CashCoreAsync(
         string disputeId,
         string agentActorId,
+        string cashReference,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(disputeId);
@@ -241,9 +287,14 @@ public sealed class PaymentTimelineAndDisputeService(
             throw new DisputeWorkflowException("Only the original retail agent may acknowledge cash return.");
 
         if (dispute.CashReturnStatus == CashReturnStatus.CashReturned)
+        {
+            if (dispute.CashReturnReference != cashReference.Trim())
+                throw new DisputeWorkflowException("Cash return already recorded with another reference.");
             return dispute;
+        }
 
-        var updated = dispute with { CashReturnStatus = CashReturnStatus.CashReturned };
+        ArgumentException.ThrowIfNullOrWhiteSpace(cashReference);
+        var updated = dispute with { CashReturnStatus = CashReturnStatus.CashReturned, CashReturnReference = cashReference.Trim() };
         await disputeStore.SaveAsync(updated, cancellationToken);
         return updated;
     }
