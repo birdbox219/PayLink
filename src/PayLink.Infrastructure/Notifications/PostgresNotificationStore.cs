@@ -88,7 +88,26 @@ public sealed class PostgresNotificationStore(PayLinkDbContext database, TimePro
             .OrderByDescending(item => item.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return row is null ? null : new ResolvedDestination(row.Id, row.AddressOrToken);
+        if (row is not null)
+        {
+            return new ResolvedDestination(row.Id, row.AddressOrToken);
+        }
+
+        if (channel == NotificationChannel.Sms)
+        {
+            var userPhone = await database.Users
+                .AsNoTracking()
+                .Where(user => user.Id == userId)
+                .Select(user => user.NormalizedPhone)
+                .SingleOrDefaultAsync(cancellationToken);
+
+            if (!string.IsNullOrWhiteSpace(userPhone))
+            {
+                return new ResolvedDestination(null, userPhone);
+            }
+        }
+
+        return null;
     }
 
     public async Task<DeliveryCreationResult> CreateDeliveryIfAbsentAsync(

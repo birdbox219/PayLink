@@ -596,6 +596,13 @@ public sealed class AgentProvisioningApiTests
             CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<LedgerEntryView>>([]);
 
+        public Task<LedgerEntriesPage> ListLedgerEntriesPageAsync(
+            Guid walletId,
+            LedgerCursor? afterCursor,
+            int limit,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new LedgerEntriesPage([], null, false));
+
         private SessionFamily CloneFamily(SessionFamily source, long? trackVersion = null)
         {
             var copy = new SessionFamily(
