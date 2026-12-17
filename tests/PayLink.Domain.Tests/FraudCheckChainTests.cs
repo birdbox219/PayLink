@@ -156,5 +156,5 @@ public sealed class FraudCheckChainTests
         [],
         0,
         0.00m,
-        Now);
+        Now, new(5m, 10000m, 5000m, 30000m, 5, 60, 600));
 }

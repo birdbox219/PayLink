@@ -145,7 +145,7 @@ public sealed class PostgresPaymentReadStore(PayLinkDbContext database) : IPayme
                 payment.Fee,
                 payment.Total,
                 payment.Commission,
-                payment.CreatedAt))
+                payment.CreatedAt, payment.ExternalReference))
             .ToListAsync(cancellationToken);
     }
 
@@ -171,7 +171,7 @@ public sealed class PostgresPaymentReadStore(PayLinkDbContext database) : IPayme
                 payment.Fee,
                 payment.Total,
                 payment.Commission,
-                payment.CreatedAt))
+                payment.CreatedAt, payment.ExternalReference))
             .SingleOrDefaultAsync(cancellationToken);
     }
 }

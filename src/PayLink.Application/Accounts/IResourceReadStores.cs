@@ -126,7 +126,7 @@ public sealed record PaymentSummaryView(
     decimal Fee,
     decimal Total,
     decimal Commission,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt, string? ExternalReference = null);
 
 public sealed record AuditEventView(
     Guid Id,

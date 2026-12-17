@@ -104,7 +104,7 @@ public sealed partial class PaymentRuntimeIntegrationTests
         await conn.OpenAsync();
         await using var seed = new NpgsqlCommand("""
             UPDATE users SET "Role"='Support' WHERE "Id"=@support;
-            UPDATE users SET "Role"=CASE WHEN @retail THEN 'Agent' ELSE 'Customer' END WHERE "Id"=@payer;
+            UPDATE users SET "KycLevel"=CASE WHEN @retail THEN 'Verified' ELSE 'Basic' END, "Role"=CASE WHEN @retail THEN 'Agent' ELSE 'Customer' END WHERE "Id"=@payer;
             """, conn);
         seed.Parameters.AddWithValue("retail", retail);
         seed.Parameters.AddWithValue("payer", payer);

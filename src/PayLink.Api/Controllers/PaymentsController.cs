@@ -247,7 +247,7 @@ public sealed record PaymentResponse(
     string Total,
     string Commission,
     string Currency,
-    DateTimeOffset CreatedAt)
+    DateTimeOffset CreatedAt, string? ExternalReference)
 {
     internal static PaymentResponse From(PaymentSummaryView payment) =>
         new(
@@ -265,5 +265,5 @@ public sealed record PaymentResponse(
             payment.Total.ToString("F2", CultureInfo.InvariantCulture),
             payment.Commission.ToString("F2", CultureInfo.InvariantCulture),
             "EGP",
-            payment.CreatedAt);
+            payment.CreatedAt, payment.ExternalReference);
 }

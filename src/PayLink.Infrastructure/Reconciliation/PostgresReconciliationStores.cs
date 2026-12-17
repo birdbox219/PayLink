@@ -1,3 +1,4 @@
+using PayLink.Application.Payments;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -67,9 +68,7 @@ public sealed class PostgresReconciliationStores(
         var now = clock.GetUtcNow();
         var evidenceRef = $"{evidence.FileId}:{evidence.RowNumber}";
         var domainPayment = await PostgresLedgerHelper.RehydratePaymentAsync(database, row, cancellationToken);
-        var commission = domainPayment.Channel == PaymentChannel.RetailAgent
-            ? decimal.Round(domainPayment.Fee * 0.40m, 2, MidpointRounding.AwayFromZero)
-            : 0.00m;
+        var commission = await SettlementCommission.ForAsync(new PostgresQuoteStore(database), domainPayment, cancellationToken);
 
         domainPayment.Complete(evidence.ExternalReference, evidenceRef, commission, now);
 

@@ -1,3 +1,4 @@
+using PayLink.Domain.Fees;
 using PayLink.Domain.FraudChecks;
 using PayLink.Domain.Payments;
 
@@ -19,7 +20,7 @@ public sealed record FeeQuoteCalculation(
     decimal Commission,
     string PricingVersion,
     string RuleVersion,
-    DateTimeOffset? PromotionEndsAtUtc);
+    DateTimeOffset? PromotionEndsAtUtc, TransactionLimits Limits);
 
 public sealed record BillerBillInquiry(
     string InvoiceId,
@@ -58,7 +59,7 @@ public sealed record WalletRiskSnapshot(
     decimal AvailableBalance,
     IReadOnlyList<AccountRestriction> ActiveRestrictions,
     int RecentDistinctAttemptCount,
-    decimal DailyExposureUsed);
+    decimal DailyExposureUsed, bool IsAgent);
 
 public interface IServiceCatalogReader
 {
@@ -89,6 +90,20 @@ public interface IQuoteStore
     Task<Quote?> FindAsync(string quoteId, CancellationToken cancellationToken = default);
 }
 
+public static class SettlementCommission
+{
+    public static async Task<decimal> ForAsync(IQuoteStore quotes, Payment payment, CancellationToken ct)
+    {
+        if (payment.Channel != PaymentChannel.RetailAgent) return 0m;
+        var quote = await quotes.FindAsync(payment.QuoteId, ct);
+        if (quote is null || !quote.IsConsumed || quote.Channel != payment.Channel ||
+            quote.PayerId != payment.PayerId || quote.BillerCode != payment.BillerCode || quote.ServiceCode != payment.ServiceCode ||
+            quote.Principal != payment.Principal || quote.Fee != payment.Fee || quote.PricingVersion != payment.PricingVersion)
+            throw new InvalidOperationException("Missing or inconsistent agent quote.");
+        return quote.Commission;
+    }
+}
+
 public sealed record PaymentAuthorizationCommit(
     Payment Payment,
     Quote ConsumedQuote,
@@ -114,12 +129,10 @@ public sealed record PaymentRejectionRecord(
 /// </summary>
 public interface IPaymentAuthorizationTransaction
 {
-    Task<WalletRiskSnapshot> LockWalletAndReadSnapshotAsync(
-        string payerId,
-        PaymentChannel channel,
-        DateOnly cairoDate,
-        DateTimeOffset nowUtc,
-        CancellationToken cancellationToken = default);
+    Task LockWalletAsync(string payerId, CancellationToken cancellationToken);
+
+    Task<WalletRiskSnapshot> ReadSnapshotAsync(
+        DateOnly cairoDate, DateTimeOffset nowUtc, int windowSeconds, CancellationToken cancellationToken);
 
     Task<Quote?> FindQuoteForUpdateAsync(string quoteId, CancellationToken cancellationToken = default);
 

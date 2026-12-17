@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PayLink.Application.BillerIntegration;
 using PayLink.Application.Payments;
-using PayLink.Domain.Fees;
 using PayLink.Domain.Payments;
 using PayLink.Infrastructure.Persistence;
 
@@ -52,40 +51,6 @@ public sealed class PostgresServiceCatalogReader(PayLinkDbContext database) : IS
     }
 }
 
-public sealed class SrsPricingRuleReader : IPricingRuleReader
-{
-    public const string CurrentPricingVersion = "srs-v1";
-    public const string CurrentRuleVersion = "2026-11";
-
-    public Task<FeeQuoteCalculation> CalculateAsync(
-        string billerCode,
-        string serviceCode,
-        decimal principal,
-        PaymentChannel channel,
-        DateTimeOffset atUtc,
-        CancellationToken cancellationToken = default)
-    {
-        var normalizedService = serviceCode.Trim().ToLowerInvariant();
-        var fee = normalizedService switch
-        {
-            "electricity" or "water" => 2.50m,
-            "mobile" => PercentageFee.Calculate(principal, 0.015m, 1.00m),
-            "internet" => principal <= 200.00m ? 2.00m : 4.00m,
-            _ => 2.50m
-        };
-
-        var commission = channel == PaymentChannel.RetailAgent
-            ? decimal.Round(fee * 0.40m, 2, MidpointRounding.AwayFromZero)
-            : 0.00m;
-
-        return Task.FromResult(new FeeQuoteCalculation(
-            Fee: fee,
-            Commission: commission,
-            PricingVersion: CurrentPricingVersion,
-            RuleVersion: CurrentRuleVersion,
-            PromotionEndsAtUtc: null));
-    }
-}
 
 public sealed class AdapterBillerGatewayPort(
     IBillerAdapterFactory adapters,
