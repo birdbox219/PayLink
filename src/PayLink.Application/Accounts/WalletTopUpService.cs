@@ -184,7 +184,7 @@ public sealed class WalletTopUpService(
                         status = nameof(TopUpStatus.Confirmed),
                         gatewayReference = gatewayResult.GatewayReference,
                         journalId = journal!.Id,
-                        available = availableAfter.ToString("F2", CultureInfo.InvariantCulture),
+                        availableBalance = availableAfter.ToString("F2", CultureInfo.InvariantCulture),
                         createdAt = commitTimestamp
                     });
                 }

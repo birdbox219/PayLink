@@ -206,7 +206,7 @@ builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
         Password = builder.Configuration["Database:Password"]
             ?? throw new InvalidOperationException("Database:Password is required."),
         Timeout = 3,
-        CommandTimeout = 30
+        CommandTimeout = args.Contains("--migrate", StringComparer.Ordinal) ? 60 : 5
     };
     return NpgsqlDataSource.Create(connection.ConnectionString);
 });

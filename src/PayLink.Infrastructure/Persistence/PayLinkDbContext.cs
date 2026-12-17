@@ -558,6 +558,21 @@ internal sealed class WalletRow
     public DateTimeOffset CreatedAt { get; init; }
 }
 
+internal sealed class TopUpRow
+{
+    public Guid Id { get; init; }
+    public required string Reference { get; init; }
+    public Guid TargetWalletId { get; init; }
+    public Guid? SourceFloatId { get; init; }
+    public required string Method { get; init; }
+    public decimal Amount { get; init; }
+    public required string Currency { get; init; }
+    public required string Status { get; init; }
+    public string? GatewayRef { get; init; }
+    public Guid? JournalId { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
 internal sealed class SessionFamilyRow
 {
     public Guid Id { get; init; }
@@ -819,19 +834,4 @@ internal sealed class DisputeCaseRow
     public string? DecisionReason { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset? DecidedAtUtc { get; set; }
-}
-
-internal sealed class TopUpRow
-{
-    public Guid Id { get; init; }
-    public required string Reference { get; init; }
-    public Guid TargetWalletId { get; init; }
-    public Guid? SourceFloatId { get; init; }
-    public required string Method { get; init; }
-    public decimal Amount { get; init; }
-    public required string Currency { get; init; }
-    public required string Status { get; init; }
-    public string? GatewayRef { get; init; }
-    public Guid? JournalId { get; init; }
-    public DateTimeOffset CreatedAt { get; init; }
 }

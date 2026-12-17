@@ -54,7 +54,7 @@ public sealed class WalletTopUpApiTests
         Assert.Equal("500.00", body.GetProperty("amount").GetString());
         Assert.Equal("EGP", body.GetProperty("currency").GetString());
         Assert.Equal("Confirmed", body.GetProperty("status").GetString());
-        Assert.Equal("500.00", body.GetProperty("available").GetString());
+        Assert.Equal("500.00", body.GetProperty("availableBalance").GetString());
         Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("gatewayReference").GetString()));
         Assert.EndsWith($"/api/wallets/me/topups/{reference}", response.Headers.Location?.ToString());
 

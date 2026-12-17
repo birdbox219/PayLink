@@ -88,8 +88,8 @@ public sealed class WalletLedgerApiTests
             var page = await pageResponse.Content.ReadFromJsonAsync<JsonElement>();
 
             Assert.Equal("EGP", page.GetProperty("currency").GetString());
-            Assert.Equal("399.00", page.GetProperty("available").GetString());
-            Assert.Equal("101.00", page.GetProperty("held").GetString());
+            Assert.Equal("399.00", page.GetProperty("availableBalance").GetString());
+            Assert.Equal("101.00", page.GetProperty("heldBalance").GetString());
 
             foreach (var item in page.GetProperty("items").EnumerateArray())
             {

@@ -928,6 +928,91 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.ToTable("posting_accounts", (string)null);
                 });
 
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.TopUpRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)");
+
+                    b.Property<string>("GatewayRef")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("JournalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("SourceFloatId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("TargetWalletId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GatewayRef")
+                        .IsUnique()
+                        .HasFilter("\"GatewayRef\" IS NOT NULL");
+
+                    b.HasIndex("JournalId")
+                        .IsUnique()
+                        .HasFilter("\"JournalId\" IS NOT NULL");
+
+                    b.HasIndex("Reference")
+                        .IsUnique();
+
+                    b.HasIndex("SourceFloatId");
+
+                    b.HasIndex("TargetWalletId");
+
+                    b.ToTable("top_ups", (string)null);
+                });
+
+            modelBuilder.Entity("PayLink.Infrastructure.Persistence.TopUpRow", b =>
+                {
+                    b.HasOne("PayLink.Infrastructure.Persistence.JournalRow", null)
+                        .WithMany()
+                        .HasForeignKey("JournalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
+                        .WithMany()
+                        .HasForeignKey("SourceFloatId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
+                        .WithMany()
+                        .HasForeignKey("TargetWalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.AccountRestrictionRow", b =>
                 {
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
@@ -1472,72 +1557,6 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.ToTable("sessions", (string)null);
                 });
 
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.TopUpRow", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal>("Amount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .HasMaxLength(3)
-                        .HasColumnType("character(3)");
-
-                    b.Property<string>("GatewayRef")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<Guid?>("JournalId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Method")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("Reference")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<Guid?>("SourceFloatId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<Guid>("TargetWalletId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("GatewayRef")
-                        .IsUnique()
-                        .HasFilter("\"GatewayRef\" IS NOT NULL");
-
-                    b.HasIndex("JournalId")
-                        .IsUnique()
-                        .HasFilter("\"JournalId\" IS NOT NULL");
-
-                    b.HasIndex("Reference")
-                        .IsUnique();
-
-                    b.HasIndex("SourceFloatId");
-
-                    b.HasIndex("TargetWalletId");
-
-                    b.ToTable("top_ups", (string)null);
-                });
-
             modelBuilder.Entity("PayLink.Infrastructure.Persistence.UserRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1995,25 +2014,6 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.HasOne("PayLink.Infrastructure.Persistence.UserRow", null)
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("PayLink.Infrastructure.Persistence.TopUpRow", b =>
-                {
-                    b.HasOne("PayLink.Infrastructure.Persistence.JournalRow", null)
-                        .WithMany()
-                        .HasForeignKey("JournalId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
-                        .WithMany()
-                        .HasForeignKey("SourceFloatId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("PayLink.Infrastructure.Persistence.WalletRow", null)
-                        .WithMany()
-                        .HasForeignKey("TargetWalletId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

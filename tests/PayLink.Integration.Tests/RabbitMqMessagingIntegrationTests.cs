@@ -76,8 +76,7 @@ public sealed class RabbitMqMessagingIntegrationTests
     [DockerFact]
     public async Task RabbitMqContainer_EndToEndPublishConsumeDeduplicateAndDeadLetter()
     {
-        await using var container = new RabbitMqBuilder()
-            .WithImage("rabbitmq:4-management-alpine")
+        await using var container = new RabbitMqBuilder("rabbitmq:4-management-alpine")
             .WithUsername("paylink")
             .WithPassword("paylink_test")
             .Build();

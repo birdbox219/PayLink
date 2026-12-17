@@ -388,6 +388,7 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
             .AnyAsync(
                 row => row.UserId == userId
                     && row.RevokedAtUtc == null
+                    && row.CreatedAtUtc <= nowUtc
                     && (row.ExpiresAtUtc == null || nowUtc < row.ExpiresAtUtc.Value),
                 cancellationToken);
 
@@ -417,7 +418,7 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
             StatusCode = statusCode,
             PaymentReference = topUpReference ?? string.Empty,
             Location = statusCode == 201 && !string.IsNullOrWhiteSpace(topUpReference)
-                ? $"/api/wallets/topups/{topUpReference}"
+                ? $"/api/wallets/me/topups/{topUpReference}"
                 : string.Empty,
             ResponseBody = responseBody,
             CreatedAtUtc = createdAtUtc
