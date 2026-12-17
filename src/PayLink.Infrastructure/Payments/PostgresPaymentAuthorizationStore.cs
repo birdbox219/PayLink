@@ -110,12 +110,7 @@ public sealed class PostgresPaymentAuthorizationStore(
         return result;
     }
 
-    public async Task<WalletRiskSnapshot> LockWalletAndReadSnapshotAsync(
-        string payerId,
-        PaymentChannel channel,
-        DateOnly cairoDate,
-        DateTimeOffset nowUtc,
-        CancellationToken cancellationToken = default)
+    public async Task LockWalletAsync(string payerId, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(payerId, out var userGuid))
         {
@@ -136,9 +131,16 @@ public sealed class PostgresPaymentAuthorizationStore(
 
         await PostgresLedgerHelper.EnsureWalletAccountsAsync(database, wallet.Id, wallet.Currency.Trim(), cancellationToken);
 
+    }
+
+    public async Task<WalletRiskSnapshot> ReadSnapshotAsync(
+        DateOnly cairoDate, DateTimeOffset nowUtc, int windowSeconds, CancellationToken cancellationToken)
+    {
+        var walletId = _lockedWalletId ?? throw new InvalidOperationException("Lock the funding wallet first.");
+        var userGuid = _lockedActorId ?? throw new InvalidOperationException("Missing funding actor.");
         var user = await database.Users.AsNoTracking()
             .Where(row => row.Id == userGuid)
-            .Select(row => new { row.KycLevel, row.Status })
+            .Select(row => new { row.KycLevel, row.Status, row.Role })
             .SingleAsync(cancellationToken);
 
         var restrictions = await database.AccountRestrictions.AsNoTracking()
@@ -154,29 +156,29 @@ public sealed class PostgresPaymentAuthorizationStore(
             restrictions.Insert(0, new AccountRestriction(AccountRestrictionKind.ManualBlock, "Account is not active."));
         }
 
-        var windowStart = nowUtc.AddSeconds(-60);
+        var windowStart = nowUtc.AddSeconds(-windowSeconds);
         var recentAttempts = await database.PaymentAttempts.AsNoTracking()
-            .CountAsync(row => row.FundingWalletId == wallet.Id && row.AttemptedAtUtc > windowStart && row.AttemptedAtUtc <= nowUtc,
+            .CountAsync(row => row.FundingWalletId == walletId && row.AttemptedAtUtc > windowStart && row.AttemptedAtUtc <= nowUtc,
                 cancellationToken);
 
         var dailyExposure = await database.Payments.AsNoTracking()
-            .Where(row => row.FundingWalletId == wallet.Id
+            .Where(row => row.FundingWalletId == walletId
                 && row.BusinessDate == cairoDate
                 && (row.State == "FundsHeld" || row.State == "SentToBiller" || row.State == "Unknown" || row.State == "Completed"))
             .SumAsync(row => (decimal?)row.Total, cancellationToken) ?? 0.00m;
 
-        var (availableBalance, _) = await PostgresLedgerHelper.ReadWalletBalancesAsync(database, wallet.Id, cancellationToken);
+        var (availableBalance, _) = await PostgresLedgerHelper.ReadWalletBalancesAsync(database, walletId, cancellationToken);
         var kycTier = Enum.TryParse<KycTier>(user.KycLevel, ignoreCase: true, out var parsedTier)
             ? parsedTier
             : KycTier.Basic;
 
         return new WalletRiskSnapshot(
-            WalletId: wallet.Id.ToString("D"),
+            WalletId: walletId.ToString("D"),
             KycTier: kycTier,
             AvailableBalance: availableBalance,
             ActiveRestrictions: restrictions,
             RecentDistinctAttemptCount: recentAttempts,
-            DailyExposureUsed: dailyExposure);
+            DailyExposureUsed: dailyExposure, IsAgent: user.Role == "Agent");
     }
 
     public async Task<Quote?> FindQuoteForUpdateAsync(string quoteId, CancellationToken cancellationToken = default)

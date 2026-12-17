@@ -1,3 +1,4 @@
+using PayLink.Domain.Fees;
 using PayLink.Domain.SharedKernel;
 
 namespace PayLink.Domain.FraudChecks;
@@ -47,8 +48,7 @@ public sealed record FraudCheckContext(
     int RecentDistinctAttemptCount,
     decimal DailyExposureUsed,
     DateTimeOffset EvaluatedAtUtc,
-    int VelocityLimit = 5,
-    decimal? DailyLimitOverride = null);
+    TransactionLimits Limits);
 
 public sealed record FraudCheckResult(
     bool IsAllowed,
@@ -112,7 +112,7 @@ public sealed class AccountRestrictionCheckHandler : FraudCheckHandlerBase
             r.Kind == AccountRestrictionKind.VelocityBlock && r.IsActive(context.EvaluatedAtUtc));
         if (velocity is not null)
         {
-            var retryAfter = velocity.ExpiresAtUtc is { } exp ? exp - context.EvaluatedAtUtc : TimeSpan.FromMinutes(10);
+            var retryAfter = velocity.ExpiresAtUtc is { } exp ? exp - context.EvaluatedAtUtc : TimeSpan.FromSeconds(context.Limits.BlockSeconds);
             // Attempts during an existing velocity block are rejected without extending the block.
             return FraudCheckResult.Reject(
                 FraudRejectionCode.VelocityLimitExceeded,
@@ -125,31 +125,28 @@ public sealed class AccountRestrictionCheckHandler : FraudCheckHandlerBase
     }
 }
 
-/// <summary>2. Enforces rolling 60s attempt limit; the 6th distinct attempt rejects and triggers a 10-minute block.</summary>
+/// <summary>2. Enforces the configured rolling attempt limit and block duration.</summary>
 public sealed class VelocityCheckHandler : FraudCheckHandlerBase
 {
-    public static readonly TimeSpan BlockDuration = TimeSpan.FromMinutes(10);
 
     protected override FraudCheckResult Evaluate(FraudCheckContext context)
     {
-        if (context.RecentDistinctAttemptCount >= context.VelocityLimit)
+        if (context.RecentDistinctAttemptCount >= context.Limits.VelocityLimit)
         {
             return FraudCheckResult.Reject(
                 FraudRejectionCode.VelocityLimitExceeded,
-                $"Too many distinct payment attempts within 60 seconds; blocked for {BlockDuration.TotalMinutes:0} minutes.",
+                $"Too many distinct payment attempts within {context.Limits.WindowSeconds} seconds. Blocked for {context.Limits.BlockSeconds} seconds.",
                 triggerVelocityBlock: true,
-                retryAfter: BlockDuration);
+                retryAfter: TimeSpan.FromSeconds(context.Limits.BlockSeconds));
         }
 
         return FraudCheckResult.Allowed;
     }
 }
 
-/// <summary>3. Validates EGP precision and the intersection of global [5.00, 10,000.00] and service bounds.</summary>
+/// <summary>3. Validates EGP precision and the intersection of global and service bounds.</summary>
 public sealed class PrincipalBoundsCheckHandler : FraudCheckHandlerBase
 {
-    public const decimal GlobalMinPrincipal = 5.00m;
-    public const decimal GlobalMaxPrincipal = 10_000.00m;
 
     protected override FraudCheckResult Evaluate(FraudCheckContext context)
     {
@@ -163,8 +160,8 @@ public sealed class PrincipalBoundsCheckHandler : FraudCheckHandlerBase
                 "Amounts must be in EGP with at most two decimal places.");
         }
 
-        var effectiveMin = Math.Max(GlobalMinPrincipal, context.ServiceMinPrincipal);
-        var effectiveMax = Math.Min(GlobalMaxPrincipal, context.ServiceMaxPrincipal);
+        var effectiveMin = Math.Max(context.Limits.Minimum, context.ServiceMinPrincipal);
+        var effectiveMax = Math.Min(context.Limits.Maximum, context.ServiceMaxPrincipal);
 
         if (effectiveMin > effectiveMax || context.Principal < effectiveMin || context.Principal > effectiveMax)
         {
@@ -177,17 +174,15 @@ public sealed class PrincipalBoundsCheckHandler : FraudCheckHandlerBase
     }
 }
 
-/// <summary>4. Enforces daily Cairo-date exposure limits (Basic 5,000.00; Verified 30,000.00); equality passes.</summary>
+/// <summary>4. Enforces daily Cairo-date exposure limits; equality passes.</summary>
 public sealed class DailyExposureCheckHandler : FraudCheckHandlerBase
 {
-    public const decimal BasicDailyLimit = 5_000.00m;
-    public const decimal VerifiedDailyLimit = 30_000.00m;
 
     protected override FraudCheckResult Evaluate(FraudCheckContext context)
     {
-        var limit = context.DailyLimitOverride ?? (context.KycTier == KycTier.Verified
-            ? VerifiedDailyLimit
-            : BasicDailyLimit);
+        var limit = context.KycTier == KycTier.Verified
+            ? context.Limits.VerifiedDaily
+            : context.Limits.BasicDaily;
 
         if (context.DailyExposureUsed + context.Total > limit)
         {

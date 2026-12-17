@@ -25,6 +25,7 @@ public sealed class PaymentAuthorizationService(
     IdempotentPaymentCreator idempotency,
     IPaymentAuthorizationUnitOfWork unitOfWork,
     IServiceCatalogReader catalog,
+    IPricingRuleReader pricing,
     TimeProvider clock,
     IFraudCheckHandler? fraudChain = null)
 {
@@ -70,18 +71,12 @@ public sealed class PaymentAuthorizationService(
     {
         return unitOfWork.ExecuteInWalletTransactionAsync(command.ActorId, async tx =>
         {
+            await tx.LockWalletAsync(command.ActorId, cancellationToken);
             var now = clock.GetUtcNow();
             var cairoDate = CairoBusinessDate.FromUtc(now);
             var correlationId = string.IsNullOrWhiteSpace(command.CorrelationId)
                 ? Guid.NewGuid().ToString("N")
                 : command.CorrelationId.Trim();
-
-            var wallet = await tx.LockWalletAndReadSnapshotAsync(
-                command.ActorId,
-                command.Channel,
-                cairoDate,
-                now,
-                cancellationToken);
 
             var quote = await tx.FindQuoteForUpdateAsync(command.QuoteId, cancellationToken);
             if (quote is null)
@@ -113,6 +108,16 @@ public sealed class PaymentAuthorizationService(
                 return ErrorResponse(status, ex.ErrorCode.ToString(), ex.Message);
             }
 
+            var current = await pricing.CalculateAsync(quote.BillerCode, quote.ServiceCode, quote.Principal,
+                command.Channel, now, cancellationToken);
+            if (current.Fee != quote.Fee || current.Commission != quote.Commission)
+                return ErrorResponse(409, "price_changed", "Request a fresh quote and authorize the new price.");
+
+            var wallet = await tx.ReadSnapshotAsync(cairoDate, now, current.Limits.WindowSeconds, cancellationToken);
+
+            if (command.Channel == PaymentChannel.RetailAgent && (!wallet.IsAgent || wallet.KycTier != KycTier.Verified))
+                return ErrorResponse(403, "verified_agent_required", "Only a verified agent can fund a walk-in sale.");
+
             if (quote.InvoiceId is not null && quote.BillingPeriod is not null)
             {
                 var alreadyPaidOrActive = await tx.HasActiveOrCompletedFixedInvoiceAsync(
@@ -143,7 +148,7 @@ public sealed class PaymentAuthorizationService(
                 quote.Fee,
                 quote.Currency,
                 quote.PricingVersion,
-                quote.RuleVersion,
+                current.RuleVersion,
                 now);
 
             var riskResult = _fraudChain.Handle(new FraudCheckContext(
@@ -160,14 +165,14 @@ public sealed class PaymentAuthorizationService(
                 wallet.ActiveRestrictions,
                 wallet.RecentDistinctAttemptCount,
                 wallet.DailyExposureUsed,
-                now));
+                now, current.Limits));
 
             if (!riskResult.IsAllowed)
             {
                 var reason = riskResult.Reason ?? "Payment declined by risk checks.";
                 payment.Reject(reason, $"RISK-{paymentRef}", now);
                 DateTimeOffset? blockExpiry = riskResult.ShouldTriggerVelocityBlock
-                    ? now + VelocityCheckHandler.BlockDuration
+                    ? now + riskResult.RetryAfter!.Value
                     : null;
 
                 await tx.RecordRejectionAttemptAsync(new PaymentRejectionRecord(

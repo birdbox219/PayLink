@@ -152,7 +152,8 @@ builder.Services.AddSingleton(services =>
 });
 builder.Services.AddSingleton<PaymentDispatchSignal>();
 builder.Services.AddScoped<IServiceCatalogReader, PostgresServiceCatalogReader>();
-builder.Services.AddScoped<IPricingRuleReader, SrsPricingRuleReader>();
+builder.Services.AddScoped<IPricingRuleReader, PostgresPricingRules>();
+builder.Services.AddScoped<IRuleConfigurationStore, PostgresPricingRules>();
 builder.Services.AddScoped<IBillerGatewayPort, AdapterBillerGatewayPort>();
 builder.Services.AddScoped<IQuoteStore, PostgresQuoteStore>();
 builder.Services.AddScoped<IAccountRestrictionStore, PostgresAccountRestrictionStore>();

@@ -1,4 +1,3 @@
-using PayLink.Domain.FraudChecks;
 using PayLink.Domain.Payments;
 using PayLink.Domain.SharedKernel;
 
@@ -80,11 +79,6 @@ public sealed class BillInquiryService(
         }
 
         var validatedPrincipal = EgpMoney.Create(principal, EgpMoney.DefaultCurrency, allowZero: false);
-        var min = Math.Max(PrincipalBoundsCheckHandler.GlobalMinPrincipal, offer.MinPrincipal);
-        var max = Math.Min(PrincipalBoundsCheckHandler.GlobalMaxPrincipal, offer.MaxPrincipal);
-        if (validatedPrincipal.Amount < min || validatedPrincipal.Amount > max)
-            throw new InvalidInquiryInputException($"Principal must be between {min:F2} and {max:F2} EGP.");
-
         var now = clock.GetUtcNow();
         var price = await pricing.CalculateAsync(
             offer.BillerCode,
@@ -93,6 +87,11 @@ public sealed class BillInquiryService(
             command.Channel,
             now,
             cancellationToken);
+
+        var min = Math.Max(price.Limits.Minimum, offer.MinPrincipal);
+        var max = Math.Min(price.Limits.Maximum, offer.MaxPrincipal);
+        if (validatedPrincipal.Amount < min || validatedPrincipal.Amount > max)
+            throw new InvalidInquiryInputException($"Principal must be between {min:F2} and {max:F2} EGP.");
 
         var quoteId = $"Q-{Guid.NewGuid():N}"[..14].ToUpperInvariant();
         var quote = Quote.Create(

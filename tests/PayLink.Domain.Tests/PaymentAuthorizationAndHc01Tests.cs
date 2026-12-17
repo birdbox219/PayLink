@@ -155,8 +155,8 @@ internal sealed class PaymentTestHarness
         Gateway = new FakeBillerGateway();
         Pricing = new FakeCatalogAndPricing();
         Inquiry = new BillInquiryService(Pricing, Gateway, Pricing, Store, clock);
-        Authorization = new PaymentAuthorizationService(new IdempotentPaymentCreator(Store), Store, Pricing, clock);
-        Dispatch = new PaymentDispatchService(Store, Gateway, clock);
+        Authorization = new PaymentAuthorizationService(new IdempotentPaymentCreator(Store), Store, Pricing, Pricing, clock);
+        Dispatch = new PaymentDispatchService(Store, Gateway, clock, Store);
     }
 }
 
@@ -172,7 +172,7 @@ internal sealed class FakeCatalogAndPricing : IServiceCatalogReader, IPricingRul
     {
         var fee = 2.50m;
         var commission = channel == PaymentChannel.RetailAgent ? decimal.Round(fee * 0.40m, 2, MidpointRounding.AwayFromZero) : 0.00m;
-        return Task.FromResult(new FeeQuoteCalculation(fee, commission, "pv-1", "rv-1", PromoEnd));
+        return Task.FromResult(new FeeQuoteCalculation(fee, commission, "pv-1", "rv-1", PromoEnd, new(5m, 10000m, 5000m, 30000m, 5, 60, 600)));
     }
 }
 
@@ -245,8 +245,21 @@ internal sealed class InMemoryPaymentStore(decimal initialBalance)
     public Task<T> ExecuteInWalletTransactionAsync<T>(string payerId, Func<IPaymentAuthorizationTransaction, Task<T>> work, CancellationToken cancellationToken = default)
         => work(this);
 
-    public Task<WalletRiskSnapshot> LockWalletAndReadSnapshotAsync(string payerId, PaymentChannel channel, DateOnly cairoDate, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
-        => Task.FromResult(new WalletRiskSnapshot($"wal-{payerId}", KycTier.Basic, AvailableBalance, _restrictions, AttemptCount, 0m));
+    private string? _payerId;
+
+    public Task LockWalletAsync(string payerId, CancellationToken cancellationToken)
+    {
+        _payerId = payerId;
+        return Task.CompletedTask;
+    }
+
+    public Task<WalletRiskSnapshot> ReadSnapshotAsync(DateOnly cairoDate, DateTimeOffset nowUtc,
+        int windowSeconds, CancellationToken cancellationToken)
+    {
+        var agent = _payerId!.StartsWith("agent", StringComparison.Ordinal);
+        return Task.FromResult(new WalletRiskSnapshot($"wal-{_payerId}", agent ? KycTier.Verified : KycTier.Basic,
+            AvailableBalance, _restrictions, AttemptCount, 0m, agent));
+    }
 
     public Task<Quote?> FindQuoteForUpdateAsync(string quoteId, CancellationToken cancellationToken = default)
         => Task.FromResult(_quotes.GetValueOrDefault(quoteId));

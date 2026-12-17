@@ -9,7 +9,7 @@ namespace PayLink.Application.Payments;
 public sealed class PaymentDispatchService(
     IPaymentDispatchStore store,
     IBillerGatewayPort billerGateway,
-    TimeProvider clock)
+    TimeProvider clock, IQuoteStore quotes)
 {
     public static readonly TimeSpan[] StatusCheckOffsets =
     [
@@ -105,7 +105,7 @@ public sealed class PaymentDispatchService(
         switch (status.Kind)
         {
             case BillerDispatchOutcomeKind.Confirmed:
-                payment.Complete(status.ExternalReference, evidenceRef, commission: payment.Channel == PaymentChannel.RetailAgent ? decimal.Round(payment.Fee * 0.40m, 2, MidpointRounding.AwayFromZero) : 0.00m, now);
+                payment.Complete(status.ExternalReference, evidenceRef, commission: await SettlementCommission.ForAsync(quotes, payment, cancellationToken), now);
                 persisted = await store.TryApplyCompletionAsync(payment, status.ExternalReference, evidenceRef, now, cancellationToken);
                 break;
 
@@ -166,9 +166,7 @@ public sealed class PaymentDispatchService(
         switch (outcome.Kind)
         {
             case BillerDispatchOutcomeKind.Confirmed:
-                var commission = payment.Channel == PaymentChannel.RetailAgent
-                    ? decimal.Round(payment.Fee * 0.40m, 2, MidpointRounding.AwayFromZero)
-                    : 0.00m;
+                var commission = await SettlementCommission.ForAsync(quotes, payment, cancellationToken);
                 payment.Complete(outcome.ExternalReference, evidenceRef, commission, now);
                 return await store.TryApplyCompletionAsync(payment, outcome.ExternalReference, evidenceRef, now, cancellationToken)
                     ? payment.StateKind

@@ -93,26 +93,16 @@ public sealed class BillsController(BillInquiryService inquiryService) : Control
     internal static bool TryParseEgpDecimal(JsonElement element, out decimal value)
     {
         value = 0m;
-        if (element.ValueKind == JsonValueKind.String)
-        {
-            var raw = element.GetString()?.Trim();
-            if (string.IsNullOrWhiteSpace(raw)
-                || !decimal.TryParse(raw, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value))
-            {
-                return false;
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Number)
-        {
-            if (!element.TryGetDecimal(out value))
-            {
-                return false;
-            }
-        }
-        else
-        {
+        if (element.ValueKind is not (JsonValueKind.String or JsonValueKind.Number)) return false;
+        // Check supplied digits before decimal parsing can round or underflow.
+        var text = element.ValueKind == JsonValueKind.String ? element.GetString()?.Trim() : element.GetRawText();
+        if (string.IsNullOrEmpty(text)) return false;
+        var point = text.IndexOf('.');
+        if (point >= 0 && text.Length - point - 1 > 2)
             return false;
-        }
+        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture, out value))
+            return false;
 
         return value > 0m && EgpMoney.GetScale(value) <= 2;
     }
