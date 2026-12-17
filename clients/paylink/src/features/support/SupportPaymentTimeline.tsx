@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import "./support-screens.css";
 
 type Transition = {
-  from: string;
-  to: string;
+  from: string | number;
+  to: string | number;
   evidenceReference: string;
   reason: string;
   occurredAtUtc: string;
@@ -34,7 +34,7 @@ type OpenDiscrepancy = {
 type PaymentTimeline = {
   reference: string;
   state: string;
-  channel: string;
+  channel: string | number;
   maskedRecipientPhone: string | null;
   principal: number;
   fee: number;
@@ -52,15 +52,39 @@ type PaymentTimeline = {
   openDiscrepancies: OpenDiscrepancy[];
 };
 
+const INT_TO_STATE: Record<number, string> = {
+  0: "Initiated",
+  1: "FundsHeld",
+  2: "SentToBiller",
+  3: "Unknown",
+  4: "Completed",
+  5: "Rejected",
+  6: "Failed",
+  7: "Refunded",
+};
+
+const INT_TO_CHANNEL: Record<number, string> = {
+  0: "Direct",
+  1: "RetailAgent",
+};
+
+function formatStateValue(value: string | number): string {
+  return typeof value === "number" ? (INT_TO_STATE[value] ?? String(value)) : value;
+}
+
+function formatChannelValue(value: string | number): string {
+  return typeof value === "number" ? (INT_TO_CHANNEL[value] ?? String(value)) : value;
+}
+
 const stateLabels: Record<string, string> = {
   Initiated: "Initiated",
-  FundsHeld: "Funds Reserved (Held)",
-  SentToBiller: "Processing — Sent to Biller (Funds Held)",
-  Unknown: "Processing — Outcome Pending Verification (Funds Held)",
+  FundsHeld: "Processing — funds held (FundsHeld)",
+  SentToBiller: "Processing — funds held (SentToBiller)",
+  Unknown: "Processing — funds held (Unknown)",
   Completed: "Paid (Completed)",
   Rejected: "Declined Before Hold (Rejected)",
-  Failed: "Biller Refused (Failed)",
-  Refunded: "Refused & Returned to Wallet (Refunded)",
+  Failed: "Refused — funds returned (Failed)",
+  Refunded: "Refused — funds returned (Refunded)",
 };
 
 /** Render inside the authenticated support/admin shell; request attaches the current access token. */
@@ -132,7 +156,7 @@ export function SupportPaymentTimeline({ request }: {
             <div className="support-card">
               <strong>Status</strong>
               <div>{stateLabels[timeline.state] ?? timeline.state}</div>
-              <div>Channel: {timeline.channel}</div>
+              <div>Channel: {formatChannelValue(timeline.channel)}</div>
               {timeline.maskedRecipientPhone && <div>Buyer Phone: {timeline.maskedRecipientPhone}</div>}
             </div>
             <div className="support-card">
@@ -143,7 +167,7 @@ export function SupportPaymentTimeline({ request }: {
               <div>Commission: {timeline.commission.toFixed(2)}</div>
             </div>
             <div className="support-card">
-              <strong>Biller & Dates</strong>
+              <strong>Biller &amp; Dates</strong>
               <div>Service: {timeline.billerCode} / {timeline.serviceCode}</div>
               <div>External Ref: {timeline.externalReference ?? "—"}</div>
               <div>Cairo Date: {timeline.businessDate}</div>
@@ -152,102 +176,110 @@ export function SupportPaymentTimeline({ request }: {
 
           <h2>State Transitions</h2>
           {timeline.transitions.length === 0 ? <p>No recorded transitions.</p> : (
-            <table>
-              <thead>
-                <tr>
-                  <th>From</th>
-                  <th>To</th>
-                  <th>Evidence Ref</th>
-                  <th>Reason</th>
-                  <th>UTC Time</th>
-                </tr>
-              </thead>
-              <tbody>
-                {timeline.transitions.map((t, i) => (
-                  <tr key={`${t.evidenceReference}-${i}`}>
-                    <td>{t.from}</td>
-                    <td>{t.to}</td>
-                    <td>{t.evidenceReference}</td>
-                    <td>{t.reason}</td>
-                    <td>{t.occurredAtUtc}</td>
+            <div className="table-wrapper" tabIndex={0} role="region" aria-label="Payment state transitions">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">From</th>
+                    <th scope="col">To</th>
+                    <th scope="col">Evidence Ref</th>
+                    <th scope="col">Reason</th>
+                    <th scope="col">UTC Time</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {timeline.transitions.map((t, i) => (
+                    <tr key={`${t.evidenceReference}-${i}`}>
+                      <td data-label="From">{formatStateValue(t.from)}</td>
+                      <td data-label="To">{formatStateValue(t.to)}</td>
+                      <td data-label="Evidence Ref">{t.evidenceReference}</td>
+                      <td data-label="Reason">{t.reason}</td>
+                      <td data-label="UTC Time">{t.occurredAtUtc}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
 
           <h2>Linked Ledger Postings</h2>
           {timeline.linkedPostings.length === 0 ? <p>No linked postings.</p> : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Journal Ref</th>
-                  <th>Account Bucket</th>
-                  <th>Signed Amount</th>
-                  <th>Posted UTC</th>
-                </tr>
-              </thead>
-              <tbody>
-                {timeline.linkedPostings.map((p, i) => (
-                  <tr key={`${p.journalReference}-${p.bucket}-${i}`}>
-                    <td>{p.journalReference}</td>
-                    <td>{p.bucket}</td>
-                    <td>{p.signedAmount.toFixed(2)} {timeline.currency}</td>
-                    <td>{p.occurredAtUtc}</td>
+            <div className="table-wrapper" tabIndex={0} role="region" aria-label="Linked ledger postings">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Journal Ref</th>
+                    <th scope="col">Account Bucket</th>
+                    <th scope="col">Signed Amount</th>
+                    <th scope="col">Posted UTC</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {timeline.linkedPostings.map((p, i) => (
+                    <tr key={`${p.journalReference}-${p.bucket}-${i}`}>
+                      <td data-label="Journal Ref">{p.journalReference}</td>
+                      <td data-label="Account Bucket">{p.bucket}</td>
+                      <td data-label="Signed Amount">{p.signedAmount.toFixed(2)} {timeline.currency}</td>
+                      <td data-label="Posted UTC">{p.occurredAtUtc}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
 
           <h2>Receipt Deliveries</h2>
           {timeline.receipts.length === 0 ? <p>No receipt deliveries recorded yet.</p> : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Channel</th>
-                  <th>Destination</th>
-                  <th>Status</th>
-                  <th>Attempts</th>
-                </tr>
-              </thead>
-              <tbody>
-                {timeline.receipts.map((r, i) => (
-                  <tr key={`${r.channel}-${i}`}>
-                    <td>{r.channel}</td>
-                    <td>{r.maskedDestination}</td>
-                    <td>{r.status}</td>
-                    <td>{r.attempts}</td>
+            <div className="table-wrapper" tabIndex={0} role="region" aria-label="Receipt deliveries">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Channel</th>
+                    <th scope="col">Destination</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Attempts</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {timeline.receipts.map((r, i) => (
+                    <tr key={`${r.channel}-${i}`}>
+                      <td data-label="Channel">{r.channel}</td>
+                      <td data-label="Destination">{r.maskedDestination}</td>
+                      <td data-label="Status">{r.status}</td>
+                      <td data-label="Attempts">{r.attempts}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
 
           <h2>Discrepancies</h2>
           {timeline.openDiscrepancies.length === 0 ? <p>No discrepancies linked to this payment.</p> : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Conflict Key</th>
-                  <th>Type</th>
-                  <th>Sources</th>
-                  <th>Reason</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {timeline.openDiscrepancies.map((d) => (
-                  <tr key={d.conflictKey}>
-                    <td>{d.conflictKey}</td>
-                    <td>{d.conflictType}</td>
-                    <td>{d.sourceReference}</td>
-                    <td>{d.reason}</td>
-                    <td>{d.status}</td>
+            <div className="table-wrapper" tabIndex={0} role="region" aria-label="Linked discrepancies">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Conflict Key</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">Sources</th>
+                    <th scope="col">Reason</th>
+                    <th scope="col">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {timeline.openDiscrepancies.map((d) => (
+                    <tr key={d.conflictKey}>
+                      <td data-label="Conflict Key">{d.conflictKey}</td>
+                      <td data-label="Type">{d.conflictType}</td>
+                      <td data-label="Sources">{d.sourceReference}</td>
+                      <td data-label="Reason">{d.reason}</td>
+                      <td data-label="Status">{d.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
