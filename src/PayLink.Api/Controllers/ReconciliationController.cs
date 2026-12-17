@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PayLink.Api.Auth;
+using PayLink.Application.Events;
 using PayLink.Application.Reconciliation;
 using PayLink.Infrastructure.Reconciliation;
 
@@ -12,11 +13,15 @@ namespace PayLink.Api.Controllers;
 [Route("api/admin/reconciliation")]
 public sealed class ReconciliationController(
     SettlementFileReconciliationService reconciliationService,
+    SettlementFileValidator validator,
     PostgresReconciliationStores reconciliationStores,
-    IConfiguration configuration) : ControllerBase
+    IOutboxWriter outboxWriter,
+    IConfiguration configuration,
+    TimeProvider clock) : ControllerBase
 {
     [HttpPost("{billerCode}")]
     [ProducesResponseType<SettlementRunSummary>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -24,7 +29,8 @@ public sealed class ReconciliationController(
     public async Task<IActionResult> RunSettlement(
         string billerCode,
         RunSettlementRequest request,
-        CancellationToken cancellationToken)
+        [FromQuery] string? mode = null,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.FileId)
             || string.IsNullOrWhiteSpace(request.Sha256Digest)
@@ -60,6 +66,41 @@ public sealed class ReconciliationController(
         try
         {
             var bytes = Encoding.UTF8.GetBytes(request.CsvContent);
+            // The caller's authenticated Admin identity is the trust boundary for this local upload.
+            // Never let the request body assert that its own settlement source is trusted.
+            const bool sourceAuthenticated = true;
+            if (string.Equals(mode, "broker", StringComparison.OrdinalIgnoreCase))
+            {
+                validator.Validate(bytes, manifest, sourceAuthenticated);
+                var eventId = Guid.NewGuid();
+                var payload = new SettlementFileOutboxPayload(
+                    manifest.BillerCode,
+                    manifest.FileId,
+                    manifest.SchemaVersion,
+                    manifest.BusinessDate,
+                    manifest.CoveredFrom,
+                    manifest.CoveredUntil,
+                    manifest.IsComplete,
+                    manifest.RowCount,
+                    manifest.PrincipalControlTotal,
+                    manifest.Sha256Digest,
+                    Convert.ToBase64String(bytes),
+                    sourceAuthenticated);
+                var envelope = OutboxEventFactory.CreateSettlementFileReady(
+                    eventId,
+                    HttpContext.TraceIdentifier,
+                    payload,
+                    clock.GetUtcNow());
+                await outboxWriter.EnqueueAsync(envelope, cancellationToken);
+                return Accepted(new
+                {
+                    status = "QueuedForBroker",
+                    eventId,
+                    billerCode = manifest.BillerCode,
+                    fileId = manifest.FileId
+                });
+            }
+
             var summary = await reconciliationService.ReconcileAsync(
                 bytes,
                 manifest,

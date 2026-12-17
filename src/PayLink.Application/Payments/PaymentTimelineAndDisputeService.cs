@@ -1,4 +1,5 @@
 using PayLink.Domain.Payments;
+using System.Text.Json.Serialization;
 using PayLink.Domain.SharedKernel;
 
 namespace PayLink.Application.Payments;
@@ -9,6 +10,7 @@ public sealed record OpenDiscrepancySummary(string ConflictKey, string ConflictT
 
 public sealed record PaymentTimelineView(
     string Reference,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))]
     PaymentStateKind State,
     PaymentChannel Channel,
     string? MaskedRecipientPhone,

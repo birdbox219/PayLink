@@ -111,6 +111,7 @@ builder.Services.AddSingleton<MessagingMetrics>();
 builder.Services.AddSingleton<RabbitMqConnectionProvider>();
 builder.Services.AddSingleton<IEventPublisher, RabbitMqEventPublisher>();
 builder.Services.AddSingleton<RabbitMqNotificationConsumerRunner>();
+builder.Services.AddSingleton<RabbitMqReconciliationConsumerRunner>();
 builder.Services.AddScoped<PostgresOutboxStore>();
 builder.Services.AddScoped<IOutboxWriter>(services => services.GetRequiredService<PostgresOutboxStore>());
 builder.Services.AddScoped<IOutboxStore>(services => services.GetRequiredService<PostgresOutboxStore>());
@@ -129,6 +130,7 @@ builder.Services.AddScoped(services => new PaymentOutcomeEventConsumer(
     rabbitMqOptions.MaxConsumerRetries));
 builder.Services.AddHostedService<OutboxPublisherWorker>();
 builder.Services.AddHostedService<RabbitMqNotificationConsumerWorker>();
+builder.Services.AddHostedService<RabbitMqReconciliationConsumerWorker>();
 
 builder.Services.AddSingleton(services =>
 {
@@ -141,6 +143,7 @@ builder.Services.AddScoped<IServiceCatalogReader, PostgresServiceCatalogReader>(
 builder.Services.AddScoped<IPricingRuleReader, SrsPricingRuleReader>();
 builder.Services.AddScoped<IBillerGatewayPort, AdapterBillerGatewayPort>();
 builder.Services.AddScoped<IQuoteStore, PostgresQuoteStore>();
+builder.Services.AddScoped<IAccountRestrictionStore, PostgresAccountRestrictionStore>();
 builder.Services.AddScoped<PostgresPaymentAuthorizationStore>();
 builder.Services.AddScoped<IPaymentIdempotencyStore>(services => services.GetRequiredService<PostgresPaymentAuthorizationStore>());
 builder.Services.AddScoped<IPaymentAuthorizationUnitOfWork>(services => services.GetRequiredService<PostgresPaymentAuthorizationStore>());
@@ -167,7 +170,8 @@ builder.Services.AddScoped<BillerCallbackSettlementBridge>();
 builder.Services.AddScoped<DiscrepancyResolutionService>();
 builder.Services.AddScoped<SettlementFileReconciliationService>();
 builder.Services.AddScoped<ReconciliationWorkerConsumer>();
-builder.Services.AddHostedService<PaymentDispatchWorker>();
+builder.Services.AddSingleton<PaymentDispatchWorker>();
+builder.Services.AddHostedService(services => services.GetRequiredService<PaymentDispatchWorker>());
 foreach (var (adapter, port) in new[] { ("ElectroCo", 5001), ("AquaCo", 5002), ("TopUpNet", 5003) })
 {
     builder.Services.AddHttpClient(adapter, client =>

@@ -43,6 +43,12 @@ public sealed class RabbitMqOptions
 
     public string NotificationDeadLetterQueueName { get; set; } = "paylink.notifications.dlq";
 
+    public string ReconciliationQueueName { get; set; } = "paylink.reconciliation";
+
+    public string ReconciliationRetryQueueName { get; set; } = "paylink.reconciliation.retry";
+
+    public string ReconciliationDeadLetterQueueName { get; set; } = "paylink.reconciliation.dlq";
+
     public int ConsumerRetryDelayMilliseconds { get; set; } = 5000;
 
     public int MaxConsumerRetries { get; set; } = 3;
