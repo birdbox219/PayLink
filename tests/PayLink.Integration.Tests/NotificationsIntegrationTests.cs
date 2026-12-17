@@ -18,6 +18,8 @@ using Xunit;
 
 namespace PayLink.Integration.Tests;
 
+// HC-05 advances a test clock. Other API fixtures must not claim its pending deliveries.
+[Collection("Payment runtime database")]
 public sealed class NotificationsIntegrationTests
 {
     private const string Issuer = "paylink-notification-tests";
