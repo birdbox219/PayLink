@@ -399,7 +399,7 @@ public sealed class ResourceAuthorizationApiTests
 
         public Task<IReadOnlyList<PaymentSummaryView>> ListPaymentsByOwnerAsync(
             Guid ownerId,
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken, int limit, Guid? after) =>
             Task.FromResult<IReadOnlyList<PaymentSummaryView>>(
                 payments.Where(p => p.OwnerId == ownerId).OrderBy(p => p.CreatedAt).ToArray());
 

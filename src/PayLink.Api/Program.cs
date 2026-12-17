@@ -232,7 +232,25 @@ builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
 });
 builder.Services.AddHealthChecks().AddCheck<PostgresReadiness>("postgres");
 
+builder.Services.AddScoped<StaffProvisioning>();
+builder.Services.AddScoped<DailyFinance>();
+builder.Services.AddScoped<OperationsReader>();
+builder.Services.AddHostedService<OperationsWorker>();
+builder.Services.AddSingleton(new NetCoSchedule(builder.Configuration.GetValue("NetCo:Cutoff", new TimeOnly(18, 0))));
+builder.Services.AddScoped<NetCoBatches>();
+builder.Services.AddScoped<INetCoBatchGuard, NetCoBatches>();
 var app = builder.Build();
+if (args.Contains("--provision-staff", StringComparer.Ordinal))
+{
+    if (!Console.IsInputRedirected) throw new InvalidOperationException("Supply the password through redirected standard input.");
+    using var scope = app.Services.CreateScope();
+    var staff = scope.ServiceProvider.GetRequiredService<StaffProvisioning>();
+    var id = await staff.CreateAsync(Environment.GetEnvironmentVariable("STAFF_ROLE"),
+        Environment.GetEnvironmentVariable("STAFF_NAME"), Environment.GetEnvironmentVariable("STAFF_EMAIL"),
+        Environment.GetEnvironmentVariable("STAFF_PHONE"), await Console.In.ReadLineAsync());
+    Console.WriteLine($"Provisioned staff account {id}.");
+    return;
+}
 if (args.Contains("--migrate", StringComparer.Ordinal))
 {
     using var scope = app.Services.CreateScope();

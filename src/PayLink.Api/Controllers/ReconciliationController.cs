@@ -14,6 +14,7 @@ namespace PayLink.Api.Controllers;
 public sealed class ReconciliationController(
     SettlementFileReconciliationService reconciliationService,
     SettlementFileValidator validator,
+    INetCoBatchGuard batches,
     PostgresReconciliationStores reconciliationStores,
     IOutboxWriter outboxWriter,
     IConfiguration configuration,
@@ -71,7 +72,8 @@ public sealed class ReconciliationController(
             const bool sourceAuthenticated = true;
             if (string.Equals(mode, "broker", StringComparison.OrdinalIgnoreCase))
             {
-                validator.Validate(bytes, manifest, sourceAuthenticated);
+                var validated = validator.Validate(bytes, manifest, sourceAuthenticated);
+                if (manifest.BillerCode == "netco") await batches.ValidateAsync(validated, cancellationToken);
                 var eventId = Guid.NewGuid();
                 var payload = new SettlementFileOutboxPayload(
                     manifest.BillerCode,

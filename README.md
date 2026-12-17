@@ -5,6 +5,7 @@ PayLink currently contains one ASP.NET Core **.NET 10** API (`src/PayLink.Api`) 
 ## Phase 2 status
 
 - The API supports registration, sessions, KYC, wallet and payment reads, biller catalog, and signed callback intake. Compose provides PostgreSQL 17 and three mock billers (TopUpNet is opt-in).
+- See [backend operations](docs/backend-operations.md) for staff provisioning, NetCo batches, finance reports, delivery monitoring and client API updates.
 - The payment state machine, fraud checks, dispatch/retry, reconciliation, and disputes are implemented in Domain/Application. Payment creation and the PostgreSQL hold/capture/release write path still need runtime wiring. Callback intake stores evidence; it does not settle a payment.
 - [GitHub Actions run 49091560925](https://github.com/birdbox219/PayLink/actions/runs/49091560925) passed **120 Domain/Application tests and 49 integration tests, zero skipped**. PostgreSQL migrations and database-backed tests ran on a fresh database in the test job. The separate Compose smoke check did not execute a payment. See the [Phase 2 checklist](tasks/phase-2.md) and [engineering report](docs/report/final-report.md).
 

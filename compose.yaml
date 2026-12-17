@@ -62,6 +62,8 @@ services:
       Settlement__SigningKeys__electroco: ${ELECTROCO_SETTLEMENT_SIGNING_KEY:-}
       Settlement__SigningKeys__aquaco: ${AQUACO_SETTLEMENT_SIGNING_KEY:-}
       Settlement__SigningKeys__topupnet: ${TOPUPNET_SETTLEMENT_SIGNING_KEY:-}
+      Settlement__SigningKeys__netco: ${NETCO_SETTLEMENT_SIGNING_KEY:-}
+      NetCo__Cutoff: ${NETCO_CUTOFF:-18:00}
       Authentication__Issuer: ${PAYLINK_AUTH_ISSUER:-}
       Authentication__Audience: ${PAYLINK_AUTH_AUDIENCE:-}
       Authentication__SigningKey: ${PAYLINK_AUTH_SIGNING_KEY:-}

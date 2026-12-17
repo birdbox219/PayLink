@@ -25,7 +25,7 @@ public sealed class PaymentDispatchService(
         var payment = await store.FindForDispatchAsync(paymentReference, cancellationToken)
             ?? throw new InvalidOperationException($"Payment {paymentReference} was not found for dispatch.");
 
-        if (payment.StateKind != PaymentStateKind.FundsHeld)
+        if (payment.StateKind != PaymentStateKind.FundsHeld || payment.BillerCode == "netco")
             return payment.StateKind;
 
         var now = clock.GetUtcNow();

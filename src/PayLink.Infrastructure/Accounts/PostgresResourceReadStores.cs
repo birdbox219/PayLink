@@ -124,13 +124,24 @@ public sealed class PostgresPaymentReadStore(PayLinkDbContext database) : IPayme
 {
     public async Task<IReadOnlyList<PaymentSummaryView>> ListPaymentsByOwnerAsync(
         Guid ownerId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int limit, Guid? after)
     {
+        var payments = database.Payments.AsNoTracking();
+        if (after is Guid cursor)
+        {
+            var anchor = await (from payment in payments
+                                join wallet in database.Wallets on payment.FundingWalletId equals wallet.Id
+                                where payment.Id == cursor && wallet.OwnerId == ownerId
+                                select new { payment.CreatedAt }).SingleOrDefaultAsync(cancellationToken);
+            if (anchor is null) throw new ArgumentException("Invalid payment cursor.");
+            payments = payments.Where(p => p.CreatedAt < anchor.CreatedAt ||
+                (p.CreatedAt == anchor.CreatedAt && p.Id.CompareTo(cursor) < 0));
+        }
         return await (
-            from payment in database.Payments.AsNoTracking()
+            from payment in payments
             join wallet in database.Wallets.AsNoTracking() on payment.FundingWalletId equals wallet.Id
             where wallet.OwnerId == ownerId
-            orderby payment.CreatedAt, payment.Id
+            orderby payment.CreatedAt descending, payment.Id descending
             select new PaymentSummaryView(
                 payment.Id,
                 payment.Reference,
@@ -146,7 +157,7 @@ public sealed class PostgresPaymentReadStore(PayLinkDbContext database) : IPayme
                 payment.Total,
                 payment.Commission,
                 payment.CreatedAt, payment.ExternalReference))
-            .ToListAsync(cancellationToken);
+            .Take(limit).ToListAsync(cancellationToken);
     }
 
     public async Task<PaymentSummaryView?> GetPaymentByReferenceAsync(

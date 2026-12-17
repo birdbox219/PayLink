@@ -130,6 +130,8 @@ public sealed record BillInquiryResponse(
     string PricingVersion,
     DateTimeOffset ExpiresAtUtc)
 {
+    public bool Unverified => BillerCode == "netco";
+
     internal static BillInquiryResponse From(Quote quote) =>
         new(
             quote.QuoteId,

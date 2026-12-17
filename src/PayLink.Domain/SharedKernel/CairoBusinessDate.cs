@@ -18,6 +18,9 @@ public static class CairoBusinessDate
         var startLocal = cairoDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
         var endLocal = cairoDate.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
 
+        // A DST transition can skip local midnight.
+        while (TimeZone.IsInvalidTime(startLocal)) startLocal = startLocal.AddMinutes(1);
+        while (TimeZone.IsInvalidTime(endLocal)) endLocal = endLocal.AddMinutes(1);
         var startUtc = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(startLocal, TimeZone), TimeSpan.Zero);
         var endUtc = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(endLocal, TimeZone), TimeSpan.Zero);
         return (startUtc, endUtc);

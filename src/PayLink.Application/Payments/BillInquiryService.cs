@@ -36,6 +36,10 @@ public sealed class BillInquiryService(
         if (!offer.BillerActive || !offer.ServiceActive)
             throw new InvalidInquiryInputException("Requested biller service is disabled.");
 
+        if (offer.BillerCode == "netco" && !System.Text.RegularExpressions.Regex.IsMatch(
+            command.AccountReference.Trim(), @"\A[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z"))
+            throw new InvalidInquiryInputException("Invalid NetCo account reference.");
+
         decimal principal;
         string? invoiceId = null;
         string? billingPeriod = null;
