@@ -444,24 +444,10 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
                 continue;
             }
 
-            var existing = await database.PostingAccounts.AsNoTracking()
-                .SingleOrDefaultAsync(row => row.Code == line.AccountCode, cancellationToken);
-            if (existing is not null)
-            {
-                accountIds[line.AccountCode] = existing.Id;
-                continue;
-            }
-
-            var createdId = Guid.NewGuid();
-            database.PostingAccounts.Add(new PostingAccountRow
-            {
-                Id = createdId,
-                WalletId = line.WalletId,
-                Kind = line.AccountKind,
-                Code = line.AccountCode,
-                Currency = line.Currency
-            });
-            accountIds[line.AccountCode] = createdId;
+            // Different wallets can fund concurrently and share the same clearing account.
+            var account = await PostgresLedgerHelper.EnsureAccountAsync(
+                database, line.WalletId, line.AccountKind, line.AccountCode, line.Currency, cancellationToken);
+            accountIds[line.AccountCode] = account.Id;
         }
 
         database.Journals.Add(new JournalRow
