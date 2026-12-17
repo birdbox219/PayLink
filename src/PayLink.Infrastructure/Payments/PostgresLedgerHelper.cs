@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using PayLink.Application.Events;
 using PayLink.Domain.Payments;
 using PayLink.Infrastructure.Persistence;
@@ -66,6 +65,13 @@ internal static class PostgresLedgerHelper
         string currency,
         CancellationToken cancellationToken)
     {
+        var tracked = database.PostingAccounts.Local
+            .SingleOrDefault(row => string.Equals(row.Code, code, StringComparison.Ordinal));
+        if (tracked is not null)
+        {
+            return tracked;
+        }
+
         var existing = await database.PostingAccounts
             .SingleOrDefaultAsync(row => row.Code == code, cancellationToken);
 
@@ -74,27 +80,19 @@ internal static class PostgresLedgerHelper
             return existing;
         }
 
-        var created = new PostingAccountRow
-        {
-            Id = Guid.NewGuid(),
-            WalletId = walletId,
-            Kind = kind,
-            Code = code,
-            Currency = currency
-        };
+        // Do not call SaveChanges from inside a financial transaction. Besides flushing unrelated
+        // tracked payment changes early, repeated flushes create provider savepoints between
+        // account writes. The conflict-safe insert keeps concurrent account creation safe while
+        // leaving the outer unit of work in charge of committing the financial changes once.
+        var id = Guid.NewGuid();
+        await database.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO posting_accounts ("Id", "WalletId", "Kind", "Code", "Currency")
+            VALUES ({id}, {walletId}, {kind}, {code}, {currency})
+            ON CONFLICT ("Code") DO NOTHING
+            """, cancellationToken);
 
-        database.PostingAccounts.Add(created);
-        try
-        {
-            await database.SaveChangesAsync(cancellationToken);
-            return created;
-        }
-        catch (DbUpdateException exception) when (
-            exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            database.Entry(created).State = EntityState.Detached;
-            return await database.PostingAccounts.SingleAsync(row => row.Code == code, cancellationToken);
-        }
+        return await database.PostingAccounts
+            .SingleAsync(row => row.Code == code, cancellationToken);
     }
 
     public static async Task<(decimal Available, decimal Held)> ReadWalletBalancesAsync(

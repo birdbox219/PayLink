@@ -99,3 +99,41 @@ public sealed class RabbitMqNotificationConsumerWorker(
         }
     }
 }
+
+public sealed class RabbitMqReconciliationConsumerWorker(
+    RabbitMqReconciliationConsumerRunner runner,
+    RabbitMqOptions options,
+    ILogger<RabbitMqReconciliationConsumerWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!options.Enabled)
+        {
+            return;
+        }
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await runner.ConsumeUntilDisconnectedAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "RabbitMQ reconciliation consumer unavailable; reconnecting in 5 seconds.");
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+    }
+}

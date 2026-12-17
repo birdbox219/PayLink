@@ -19,8 +19,10 @@ using Npgsql;
 using PayLink.Api.Controllers;
 using PayLink.Api.Payments;
 using PayLink.Application.BillerIntegration;
+using PayLink.Application.Events;
 using PayLink.Application.Payments;
 using PayLink.Application.Reconciliation;
+using PayLink.Infrastructure.Messaging;
 using PayLink.MockBillerHost;
 using Xunit;
 
@@ -93,6 +95,16 @@ public sealed class PaymentRuntimeIntegrationTests
         agentMissingPhoneReq.Headers.Add("Idempotency-Key", "k-agent-phone");
         using var agentMissingPhone = await client.SendAsync(agentMissingPhoneReq);
         Assert.Equal(HttpStatusCode.BadRequest, agentMissingPhone.StatusCode);
+
+        // Support block/unblock requires Support role & non-empty reason
+        using var agentBlock = await client.PostAsJsonAsync($"/api/support/accounts/{Guid.NewGuid()}/block", new { reason = "test" });
+        Assert.Equal(HttpStatusCode.Forbidden, agentBlock.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = Bearer(Guid.NewGuid(), "Support");
+        using var emptyBlockReason = await client.PostAsJsonAsync($"/api/support/accounts/{Guid.NewGuid()}/block", new { reason = "   " });
+        Assert.Equal(HttpStatusCode.BadRequest, emptyBlockReason.StatusCode);
+
+        Assert.Equal("reconciliation.settlement-ready", RabbitMqTopology.RoutingKeyFor(PaymentEventTypes.SettlementFileReady));
     }
 
     [PostgresFact]
