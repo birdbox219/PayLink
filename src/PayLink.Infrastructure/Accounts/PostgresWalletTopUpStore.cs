@@ -158,7 +158,7 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
                 CorrelationId = request.CorrelationId,
                 AtUtc = request.OccurredAtUtc,
                 Action = "card_topup_confirmed",
-                Reason = request.GatewayReference,
+                Reason = "Card funding confirmed",
                 MaskedBefore = null,
                 MaskedAfter = JsonSerializer.Serialize(new
                 {
@@ -325,7 +325,7 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
             CorrelationId = request.CorrelationId,
             AtUtc = request.OccurredAtUtc,
             Action = "agent_cash_in_completed",
-            Reason = null,
+            Reason = "Agent cash-in confirmed",
             MaskedBefore = null,
             MaskedAfter = JsonSerializer.Serialize(new
             {

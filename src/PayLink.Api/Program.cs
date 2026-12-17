@@ -55,6 +55,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped(services =>
+{
+    var context = services.GetRequiredService<IHttpContextAccessor>().HttpContext;
+    var principal = context?.User;
+    var actor = principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+        ?? principal?.FindFirst("sub")?.Value;
+    var role = principal?.IsInRole("Admin") == true ? "admin" : principal?.IsInRole("Support") == true ? "support" : null;
+    return new AuditOrigin(role is null ? null : actor, role, context?.TraceIdentifier);
+});
 builder.Services.AddDbContext<PayLinkDbContext>((services, options) =>
     options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>()));
 builder.Services.AddSingleton<IPasswordHasher, PasswordHasher>();

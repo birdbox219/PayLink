@@ -21,7 +21,7 @@ public interface IResourceReadService
     Task<IReadOnlyList<PaymentSummaryView>> ListMyPaymentsAsync(Guid callerUserId, CancellationToken cancellationToken);
     Task<ResourceReadResult<PaymentSummaryView>> GetMyPaymentByReferenceAsync(Guid callerUserId, string reference, CancellationToken cancellationToken);
     Task<ResourceReadResult<PaymentSummaryView>> GetSupportPaymentByReferenceAsync(string reference, CancellationToken cancellationToken);
-    Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken, AuditFilter? filter = null);
 }
 
 public enum ResourceReadStatus
@@ -173,10 +173,10 @@ public sealed class ResourceReadService(
             : Succeeded(payment);
     }
 
-    public Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken, AuditFilter? filter = null)
     {
         var bounded = Math.Clamp(limit <= 0 ? 25 : limit, 1, 100);
-        return auditStore.ListAuditEventsAsync(bounded, cancellationToken);
+        return auditStore.ListAuditEventsAsync(bounded, cancellationToken, filter);
     }
 
     private async Task<ResourceReadResult<WalletLedgerPage>> ReadLedgerPageForWalletAsync(

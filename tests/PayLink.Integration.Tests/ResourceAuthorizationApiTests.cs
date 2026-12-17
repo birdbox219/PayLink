@@ -410,7 +410,7 @@ public sealed class ResourceAuthorizationApiTests
 
         public Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(
             int limit,
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken, AuditFilter? filter = null) =>
             Task.FromResult<IReadOnlyList<AuditEventView>>(
                 audits.OrderByDescending(a => a.AtUtc).Take(limit).ToArray());
     }

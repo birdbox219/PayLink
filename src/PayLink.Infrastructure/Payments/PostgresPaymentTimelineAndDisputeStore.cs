@@ -205,6 +205,7 @@ public sealed class PostgresPaymentTimelineAndDisputeStore(PayLinkDbContext data
         var existing = await database.DisputeCases
             .SingleOrDefaultAsync(item => item.DisputeId == dispute.DisputeId, cancellationToken);
 
+        var before = new { status = existing?.Status, cashReturnStatus = existing?.CashReturnStatus };
         if (existing is null)
         {
             database.DisputeCases.Add(new DisputeCaseRow
@@ -248,7 +249,13 @@ public sealed class PostgresPaymentTimelineAndDisputeStore(PayLinkDbContext data
             CorrelationId = dispute.PaymentReference,
             Action = returned ? "refund_cash_returned" : $"refund_{dispute.Status.ToString().ToLowerInvariant()}",
             Reason = returned ? "Agent confirmed cash return" : dispute.DecisionReason ?? dispute.Reason,
-            MaskedAfter = JsonSerializer.Serialize(new { dispute.DisputeId, dispute.FundingBasis, dispute.CashReturnReference, dispute.RefundReference })
+            MaskedBefore = JsonSerializer.Serialize(before),
+            MaskedAfter = JsonSerializer.Serialize(new
+            {
+                status = dispute.Status.ToString(),
+                cashReturnStatus = dispute.CashReturnStatus.ToString(),
+                fundingBasis = dispute.FundingBasis
+            })
         });
     }
 

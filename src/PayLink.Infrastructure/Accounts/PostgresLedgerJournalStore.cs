@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PayLink.Application.Accounts;
@@ -142,29 +141,20 @@ public sealed class PostgresLedgerJournalStore(PayLinkDbContext database) : ILed
             });
         }
 
-        if (audit is not null)
+        audit ??= new JournalAuditRecord(Guid.NewGuid(), null, "ledger-journal", "journal_posted",
+            "Balanced journal posted", journal.Id.ToString("D"));
+        database.AuditLogs.Add(new AuditLogRow
         {
-            database.AuditLogs.Add(new AuditLogRow
-            {
-                Id = audit.AuditId,
-                ActorUserId = audit.ActorUserId,
-                ActorJob = audit.ActorJob,
-                EntityType = "Journal",
-                EntityRef = journal.EventReference,
-                CorrelationId = audit.CorrelationId,
-                AtUtc = journal.PostedAtUtc,
-                Action = audit.Action,
-                Reason = audit.Reason,
-                MaskedBefore = null,
-                MaskedAfter = JsonSerializer.Serialize(new
-                {
-                    journalId = journal.Id,
-                    kind = journal.Kind,
-                    currency = journal.Currency,
-                    lineCount = journal.Lines.Count
-                })
-            });
-        }
+            Id = audit.AuditId,
+            ActorUserId = audit.ActorUserId,
+            ActorJob = audit.ActorJob,
+            EntityType = "Journal",
+            EntityRef = journal.EventReference,
+            CorrelationId = audit.CorrelationId,
+            AtUtc = journal.PostedAtUtc,
+            Action = audit.Action,
+            Reason = audit.Reason
+        });
 
         try
         {
