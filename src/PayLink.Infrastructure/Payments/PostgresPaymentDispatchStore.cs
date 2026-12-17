@@ -353,7 +353,7 @@ public sealed class PostgresPaymentDispatchStore(
 
     public async Task<IReadOnlyList<string>> ListPendingDispatchesAsync(int batchSize, CancellationToken cancellationToken = default) =>
         await database.Payments.AsNoTracking()
-            .Where(row => row.State == nameof(PaymentStateKind.FundsHeld))
+            .Where(row => row.BillerCode != "netco" && row.State == nameof(PaymentStateKind.FundsHeld))
             .OrderBy(row => row.CreatedAt)
             .Take(batchSize)
             .Select(row => row.Reference)
@@ -379,7 +379,7 @@ public sealed class PostgresPaymentDispatchStore(
         int batchSize,
         CancellationToken cancellationToken = default) =>
         await database.Payments.AsNoTracking()
-            .Where(row => row.State == nameof(PaymentStateKind.SentToBiller) && row.CreatedAt <= cutoffUtc)
+            .Where(row => row.BillerCode != "netco" && row.State == nameof(PaymentStateKind.SentToBiller) && row.CreatedAt <= cutoffUtc)
             .OrderBy(row => row.CreatedAt)
             .Take(batchSize)
             .Select(row => row.Reference)

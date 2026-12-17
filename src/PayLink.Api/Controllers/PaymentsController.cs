@@ -114,6 +114,13 @@ public sealed class PaymentsController(IResourceReadService resourceRead) : Cont
                 dispatchSignal.Enqueue(result.PaymentReference);
             }
 
+            if (result.StatusCode == 429)
+            {
+                using var body = JsonDocument.Parse(result.ResponseBody);
+                if (body.RootElement.TryGetProperty("retryAfterSeconds", out var retry))
+                    Response.Headers.RetryAfter = retry.GetInt32().ToString(CultureInfo.InvariantCulture);
+            }
+
             if (!string.IsNullOrWhiteSpace(result.Location))
             {
                 Response.Headers.Location = result.Location;
@@ -146,15 +153,21 @@ public sealed class PaymentsController(IResourceReadService resourceRead) : Cont
     [ProducesResponseType<IReadOnlyList<PaymentResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> ListMyPayments(CancellationToken cancellationToken)
+    public async Task<IActionResult> ListMyPayments(CancellationToken cancellationToken, [FromQuery] int pageSize = 50, [FromQuery] Guid? cursor = null)
     {
         if (!AccountsKycController.TryGetActorId(User, out var userId))
         {
             return Forbid();
         }
 
-        var payments = await resourceRead.ListMyPaymentsAsync(userId, cancellationToken);
-        return Ok(payments.Select(PaymentResponse.From).ToArray());
+        if (pageSize is < 1 or > 100) return BadRequest("Page size must be between 1 and 100.");
+        try
+        {
+            var payments = await resourceRead.ListMyPaymentsAsync(userId, cancellationToken, pageSize + 1, cursor);
+            if (payments.Count > pageSize) Response.Headers["X-Next-Cursor"] = payments[pageSize - 1].PaymentId.ToString();
+            return Ok(payments.Take(pageSize).Select(PaymentResponse.From).ToArray());
+        }
+        catch (ArgumentException) { return BadRequest("Invalid payment cursor."); }
     }
 
     [HttpGet("{reference}")]
@@ -249,6 +262,13 @@ public sealed record PaymentResponse(
     string Currency,
     DateTimeOffset CreatedAt, string? ExternalReference)
 {
+    public string? FailureReason => State switch
+    {
+        "Failed" or "Refunded" => "The biller refused the payment. The hold was released.",
+        "Rejected" => "Authorization declined before funds were held.",
+        _ => null
+    };
+
     internal static PaymentResponse From(PaymentSummaryView payment) =>
         new(
             payment.PaymentId,

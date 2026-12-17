@@ -817,7 +817,7 @@ public sealed class AgentFloatAndCashInApiTests
                 .Where(l => l.WalletId == walletId && l.AccountKind == bucket)
                 .Sum(l => l.SignedAmount);
 
-        public Task<IReadOnlyList<PaymentSummaryView>> ListPaymentsByOwnerAsync(Guid ownerId, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<PaymentSummaryView>> ListPaymentsByOwnerAsync(Guid ownerId, CancellationToken cancellationToken, int limit, Guid? after) =>
             Task.FromResult<IReadOnlyList<PaymentSummaryView>>([]);
 
         public Task<PaymentSummaryView?> GetPaymentByReferenceAsync(string reference, CancellationToken cancellationToken) =>

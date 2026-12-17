@@ -187,7 +187,7 @@ public sealed class PaymentAuthorizationService(
                     correlationId), cancellationToken);
 
                 var status = riskResult.RejectionCode == FraudRejectionCode.VelocityLimitExceeded ? 429 : 422;
-                return RejectedPaymentResponse(status, paymentRef, riskResult.RejectionCode.ToString(), reason);
+                return RejectedPaymentResponse(status, paymentRef, riskResult.RejectionCode.ToString(), reason, riskResult.RetryAfter);
             }
 
             if (wallet.AvailableBalance < quote.Total)
@@ -231,6 +231,6 @@ public sealed class PaymentAuthorizationService(
     private static PaymentCreationResponse ErrorResponse(int statusCode, string code, string message)
         => new(statusCode, string.Empty, string.Empty, JsonSerializer.Serialize(new { code, message }));
 
-    private static PaymentCreationResponse RejectedPaymentResponse(int statusCode, string paymentRef, string code, string message)
-        => new(statusCode, paymentRef, $"/api/payments/{paymentRef}", JsonSerializer.Serialize(new { reference = paymentRef, state = "Rejected", code, message }));
+    private static PaymentCreationResponse RejectedPaymentResponse(int statusCode, string paymentRef, string code, string message, TimeSpan? retryAfter = null)
+        => new(statusCode, paymentRef, $"/api/payments/{paymentRef}", JsonSerializer.Serialize(new { reference = paymentRef, state = "Rejected", code, message, retryAfterSeconds = retryAfter.HasValue ? (int?)Math.Ceiling(retryAfter.Value.TotalSeconds) : null }));
 }

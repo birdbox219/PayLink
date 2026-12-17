@@ -18,7 +18,7 @@ public interface IResourceReadService
         string? cursor,
         int? limit,
         CancellationToken cancellationToken);
-    Task<IReadOnlyList<PaymentSummaryView>> ListMyPaymentsAsync(Guid callerUserId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<PaymentSummaryView>> ListMyPaymentsAsync(Guid callerUserId, CancellationToken cancellationToken, int limit, Guid? after);
     Task<ResourceReadResult<PaymentSummaryView>> GetMyPaymentByReferenceAsync(Guid callerUserId, string reference, CancellationToken cancellationToken);
     Task<ResourceReadResult<PaymentSummaryView>> GetSupportPaymentByReferenceAsync(string reference, CancellationToken cancellationToken);
     Task<IReadOnlyList<AuditEventView>> ListAuditEventsAsync(int limit, CancellationToken cancellationToken, AuditFilter? filter = null);
@@ -131,8 +131,8 @@ public sealed class ResourceReadService(
 
     public Task<IReadOnlyList<PaymentSummaryView>> ListMyPaymentsAsync(
         Guid callerUserId,
-        CancellationToken cancellationToken) =>
-        paymentStore.ListPaymentsByOwnerAsync(callerUserId, cancellationToken);
+        CancellationToken cancellationToken, int limit, Guid? after) =>
+        paymentStore.ListPaymentsByOwnerAsync(callerUserId, cancellationToken, limit, after);
 
     public async Task<ResourceReadResult<PaymentSummaryView>> GetMyPaymentByReferenceAsync(
         Guid callerUserId,

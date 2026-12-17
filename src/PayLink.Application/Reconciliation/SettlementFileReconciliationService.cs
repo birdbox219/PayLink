@@ -38,6 +38,11 @@ public interface IPaymentAbsenceQuery
         CancellationToken cancellationToken = default);
 }
 
+public interface INetCoBatchGuard
+{
+    Task ValidateAsync(ValidatedSettlementFile file, CancellationToken ct);
+}
+
 public sealed class SettlementFileIdentityConflictException(string message) : Exception(message);
 
 /// <summary>Validates a whole file before matching unique rows and routing each decision through Payment Processing.</summary>
@@ -46,7 +51,7 @@ public sealed class SettlementFileReconciliationService(
     PaymentEvidenceProcessor paymentProcessing,
     ISettlementRunStore runStore,
     IPaymentAbsenceQuery absenceQuery,
-    bool billerAbsenceIsDefinitive = false)
+    bool billerAbsenceIsDefinitive = false, INetCoBatchGuard? netCo = null)
 {
     public async Task<SettlementRunSummary> ReconcileAsync(
         ReadOnlyMemory<byte> content,
@@ -55,6 +60,8 @@ public sealed class SettlementFileReconciliationService(
         CancellationToken cancellationToken = default)
     {
         var file = validator.Validate(content.Span, manifest, sourceAuthenticated);
+        if (manifest.BillerCode.Equals("netco", StringComparison.OrdinalIgnoreCase))
+            await (netCo ?? throw new SettlementFileValidationException("NetCo batch store required.")).ValidateAsync(file, cancellationToken);
         var start = await runStore.BeginAsync(manifest.BillerCode, manifest.FileId, file.Sha256Digest, cancellationToken);
         if (start.Disposition == SettlementRunDisposition.FileIdentityConflict)
             throw new SettlementFileIdentityConflictException("File ID was previously used with different content; the new file is quarantined.");

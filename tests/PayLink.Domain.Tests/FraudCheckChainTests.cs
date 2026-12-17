@@ -6,6 +6,16 @@ namespace PayLink.Domain.Tests;
 
 public sealed class FraudCheckChainTests
 {
+    [Fact]
+    public void CairoDaySkipsInvalidMidnightAtDaylightSavingStart()
+    {
+        var date = new DateOnly(2026, 4, 24);
+        var day = CairoBusinessDate.GetDayBoundsUtc(date);
+        Assert.Equal(TimeSpan.FromHours(23), day.EndUtc - day.StartUtc);
+        Assert.Equal(date, CairoBusinessDate.FromUtc(day.StartUtc));
+        Assert.Equal(date.AddDays(-1), CairoBusinessDate.FromUtc(day.StartUtc.AddTicks(-1)));
+    }
+
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-10T12:00:00Z");
 
     [Fact]
