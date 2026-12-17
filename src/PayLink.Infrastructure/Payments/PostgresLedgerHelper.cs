@@ -57,7 +57,7 @@ internal static class PostgresLedgerHelper
         CancellationToken cancellationToken) =>
         EnsureAccountAsync(database, walletId: null, kind, code, currency, cancellationToken);
 
-    private static async Task<PostingAccountRow> EnsureAccountAsync(
+    internal static async Task<PostingAccountRow> EnsureAccountAsync(
         PayLinkDbContext database,
         Guid? walletId,
         string kind,
