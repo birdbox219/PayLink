@@ -65,6 +65,8 @@ builder.Services.AddScoped<IWalletReadStore, PostgresWalletReadStore>();
 builder.Services.AddScoped<IPaymentReadStore, PostgresPaymentReadStore>();
 builder.Services.AddScoped<IAuditReadStore, PostgresAuditReadStore>();
 builder.Services.AddScoped<IResourceReadService, ResourceReadService>();
+builder.Services.AddScoped<ILedgerJournalStore, PostgresLedgerJournalStore>();
+builder.Services.AddScoped<ILedgerJournalService, LedgerJournalService>();
 builder.Services.AddScoped<IBillerCatalog, PostgresBillerCatalog>();
 builder.Services.AddScoped<IBillerCallbackInbox, PostgresBillerCallbackInbox>();
 var notificationOptions = new NotificationOptions();

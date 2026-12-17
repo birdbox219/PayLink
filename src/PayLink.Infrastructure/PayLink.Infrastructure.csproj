@@ -11,4 +11,7 @@
     <PackageReference Include="RabbitMQ.Client" Version="7.1.2" />
     <ProjectReference Include="../PayLink.Application/PayLink.Application.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PayLink.Integration.Tests" />
+  </ItemGroup>
 </Project>
