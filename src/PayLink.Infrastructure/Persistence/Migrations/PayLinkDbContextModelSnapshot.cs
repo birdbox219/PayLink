@@ -316,6 +316,10 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("CashReturnReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("CashReturnStatus")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -339,6 +343,10 @@ namespace PayLink.Infrastructure.Persistence.Migrations
                     b.Property<string>("DecisionReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<string>("FundingBasis")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("PaymentReference")
                         .IsRequired()
@@ -370,7 +378,12 @@ namespace PayLink.Infrastructure.Persistence.Migrations
 
                     b.HasKey("DisputeId");
 
-                    b.HasIndex("PaymentReference");
+                    b.HasIndex("PaymentReference")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN ('Pending', 'Approved')");
+
+                    b.HasIndex("RefundReference")
+                        .IsUnique();
 
                     b.ToTable("dispute_cases", (string)null);
                 });

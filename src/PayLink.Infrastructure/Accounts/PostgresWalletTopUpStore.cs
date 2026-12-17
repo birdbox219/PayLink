@@ -109,8 +109,10 @@ public sealed class PostgresWalletTopUpStore(PayLinkDbContext database) : IWalle
         {
             await PersistBalancedJournalAsync(journal, cancellationToken);
             journalId = journal.Id;
+            var recovered = await PostgresRefundPosting.RecoverAsync(database, request.TargetWalletId,
+                request.Amount, request.Reference, request.OccurredAtUtc, cancellationToken);
             availableAfter = await ComputeAvailableBalanceAsync(request.TargetWalletId, cancellationToken)
-                + request.Amount;
+                + request.Amount - recovered;
         }
         else
         {

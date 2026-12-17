@@ -5,6 +5,7 @@ using PayLink.Application.Events;
 using PayLink.Application.Reconciliation;
 using PayLink.Domain.Payments;
 using PayLink.Infrastructure.Payments;
+using PayLink.Infrastructure.Accounts;
 using PayLink.Infrastructure.Persistence;
 
 namespace PayLink.Infrastructure.Reconciliation;
@@ -107,6 +108,8 @@ public sealed class PostgresReconciliationStores(
                 database, "CommissionExpense", "system:commission-expense", currency, cancellationToken);
             lines.Add(new(commissionExpense.Id, -row.Commission));
             lines.Add(new(availableAccount.Id, row.Commission));
+            await PostgresRefundPosting.RecoverAsync(database, row.FundingWalletId, row.Commission,
+                $"CAP-{row.Reference}", now, cancellationToken);
         }
 
         PostgresLedgerHelper.StageBalancedJournal(

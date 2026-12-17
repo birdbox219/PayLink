@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PayLink.Application.Payments;
@@ -6,9 +7,61 @@ using PayLink.Infrastructure.Persistence;
 
 namespace PayLink.Infrastructure.Payments;
 
-public sealed class PostgresPaymentTimelineAndDisputeStore(PayLinkDbContext database)
-    : IPaymentTimelineReader, IDisputeCaseStore
+public sealed class PostgresPaymentTimelineAndDisputeStore(PayLinkDbContext database, TimeProvider clock)
+    : IPaymentTimelineReader, IDisputeCaseStore, IRefundQueries
 {
+    public async Task<CompletedDisputeCase> ExecuteExclusiveAsync(
+        RefundCommand command, Func<Task<CompletedDisputeCase>> operation, CancellationToken ct)
+    {
+        await using var tx = await database.Database.BeginTransactionAsync(ct);
+        async Task LockAsync(string key) => await database.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 24))", ct);
+
+        // First serialize retries, then all competing decisions even across different actors/keys.
+        await LockAsync($"refund:{command.Actor}:{command.Operation}:{command.Key}");
+        var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(command)));
+        var previous = await database.IdempotencyRecords.AsNoTracking().SingleOrDefaultAsync(
+            r => r.ActorId == command.Actor && r.Operation == command.Operation && r.IdempotencyKey == command.Key, ct);
+        if (previous is not null)
+        {
+            if (previous.IntentFingerprint != fingerprint)
+                throw new DisputeWorkflowException("Idempotency key already used for a different request.");
+            return JsonSerializer.Deserialize<CompletedDisputeCase>(previous.ResponseBody)!;
+        }
+
+        await LockAsync($"refund-resource:{command.Resource}");
+        var result = await operation();
+        database.IdempotencyRecords.Add(new IdempotencyRecordRow
+        {
+            ActorId = command.Actor,
+            Operation = command.Operation,
+            IdempotencyKey = command.Key,
+            IntentFingerprint = fingerprint,
+            StatusCode = 200,
+            PaymentReference = result.PaymentReference,
+            Location = $"/api/payments/{result.PaymentReference}/refund-requests",
+            ResponseBody = JsonSerializer.Serialize(result),
+            CreatedAtUtc = clock.GetUtcNow()
+        });
+        await database.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
+    public async Task<IReadOnlyList<CompletedDisputeCase>> ListAsync(
+        string? paymentReference, string? owner, int offset, CancellationToken ct)
+    {
+        var query = database.DisputeCases.AsNoTracking();
+        if (owner is not null)
+            query = query.Where(x => x.RequestedByActorId == owner && x.PaymentReference == paymentReference);
+        else
+            query = query.Where(x => x.Status == nameof(DisputeStatus.Pending));
+
+        var rows = await query.OrderByDescending(x => x.CreatedAtUtc).ThenBy(x => x.DisputeId)
+            .Skip(offset).Take(50).ToListAsync(ct);
+        return rows.Select(MapDispute).ToArray();
+    }
+
     public async Task<PaymentTimelineView?> GetTimelineAsync(string paymentReference, CancellationToken cancellationToken = default)
     {
         var row = await database.Payments.AsNoTracking()
@@ -173,6 +226,8 @@ public sealed class PostgresPaymentTimelineAndDisputeStore(PayLinkDbContext data
         }
         else
         {
+            existing.FundingBasis = dispute.FundingBasis;
+            existing.CashReturnReference = dispute.CashReturnReference;
             existing.Status = dispute.Status.ToString();
             existing.CashReturnStatus = dispute.CashReturnStatus.ToString();
             existing.RefundReference = dispute.RefundReference;
@@ -181,7 +236,20 @@ public sealed class PostgresPaymentTimelineAndDisputeStore(PayLinkDbContext data
             existing.DecidedAtUtc = dispute.DecidedAtUtc;
         }
 
-        await database.SaveChangesAsync(cancellationToken);
+        var returned = dispute.CashReturnStatus == CashReturnStatus.CashReturned;
+        var actor = returned || existing is null ? dispute.RequestedByActorId : dispute.DecidedByActorId!;
+        database.AuditLogs.Add(new AuditLogRow
+        {
+            Id = Guid.NewGuid(),
+            ActorUserId = Guid.Parse(actor),
+            AtUtc = clock.GetUtcNow(),
+            EntityType = "Refund",
+            EntityRef = returned ? dispute.DisputeId : dispute.RefundReference ?? dispute.DisputeId,
+            CorrelationId = dispute.PaymentReference,
+            Action = returned ? "refund_cash_returned" : $"refund_{dispute.Status.ToString().ToLowerInvariant()}",
+            Reason = returned ? "Agent confirmed cash return" : dispute.DecisionReason ?? dispute.Reason,
+            MaskedAfter = JsonSerializer.Serialize(new { dispute.DisputeId, dispute.FundingBasis, dispute.CashReturnReference, dispute.RefundReference })
+        });
     }
 
     private static CompletedDisputeCase MapDispute(DisputeCaseRow row) =>
@@ -198,21 +266,7 @@ public sealed class PostgresPaymentTimelineAndDisputeStore(PayLinkDbContext data
             row.DecidedByActorId,
             row.DecisionReason,
             row.CreatedAtUtc,
-            row.DecidedAtUtc);
-}
-
-public sealed class UnsupportedPaymentCompensationPort : IPaymentCompensationPort
-{
-    public Task<string> PostCompletedRefundAsync(
-        string disputeId,
-        string paymentReference,
-        string fundingWalletId,
-        decimal principal,
-        decimal fee,
-        decimal commission,
-        string approvedByActorId,
-        string reason,
-        CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException(
-            "Post-completion dispute compensation requires Yehia's Accounts & Wallet compensation implementation.");
+            row.DecidedAtUtc,
+            row.FundingBasis,
+            row.CashReturnReference);
 }

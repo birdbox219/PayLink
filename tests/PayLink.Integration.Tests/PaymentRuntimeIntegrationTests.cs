@@ -35,7 +35,7 @@ public sealed class PaymentRuntimeDatabaseCollection
 }
 
 [Collection("Payment runtime database")]
-public sealed class PaymentRuntimeIntegrationTests
+public sealed partial class PaymentRuntimeIntegrationTests
 {
     private const string Issuer = "paylink-payment-runtime-tests";
     private const string Audience = "paylink-test-api";

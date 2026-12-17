@@ -406,7 +406,11 @@ public sealed class PayLinkDbContext(DbContextOptions<PayLinkDbContext> options)
         disputes.Property(row => row.RefundReference).HasMaxLength(128);
         disputes.Property(row => row.DecidedByActorId).HasMaxLength(128);
         disputes.Property(row => row.DecisionReason).HasMaxLength(500);
-        disputes.HasIndex(row => row.PaymentReference);
+        disputes.Property(row => row.FundingBasis).HasMaxLength(32);
+        disputes.Property(row => row.CashReturnReference).HasMaxLength(128);
+        disputes.HasIndex(row => row.PaymentReference).IsUnique()
+            .HasFilter("\"Status\" IN ('Pending', 'Approved')");
+        disputes.HasIndex(row => row.RefundReference).IsUnique();
     }
 
     private static ServiceRow SeedService(string biller, string code, string name, string mode, string field, string type) =>
@@ -832,6 +836,8 @@ internal sealed class DisputeCaseRow
     public string? RefundReference { get; set; }
     public string? DecidedByActorId { get; set; }
     public string? DecisionReason { get; set; }
+    public string? FundingBasis { get; set; }
+    public string? CashReturnReference { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset? DecidedAtUtc { get; set; }
 }
