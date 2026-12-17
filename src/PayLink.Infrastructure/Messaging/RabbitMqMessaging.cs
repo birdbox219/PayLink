@@ -70,6 +70,7 @@ public static class RabbitMqTopology
         {
             PaymentEventTypes.PaymentCompleted => "payment.completed",
             PaymentEventTypes.PaymentFailed => "payment.failed",
+            PaymentEventTypes.SettlementFileReady => "reconciliation.settlement-ready",
             _ => "payment.other"
         };
 
@@ -144,6 +145,54 @@ public static class RabbitMqTopology
             exclusive: false,
             autoDelete: false,
             arguments: retryQueueArgs,
+            cancellationToken: cancellationToken);
+
+        await channel.QueueDeclareAsync(
+            queue: options.ReconciliationDeadLetterQueueName,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            cancellationToken: cancellationToken);
+
+        await channel.QueueBindAsync(
+            queue: options.ReconciliationDeadLetterQueueName,
+            exchange: options.DeadLetterExchangeName,
+            routingKey: options.ReconciliationDeadLetterQueueName,
+            cancellationToken: cancellationToken);
+
+        var reconQueueArgs = new Dictionary<string, object?>
+        {
+            ["x-dead-letter-exchange"] = options.DeadLetterExchangeName,
+            ["x-dead-letter-routing-key"] = options.ReconciliationDeadLetterQueueName
+        };
+
+        await channel.QueueDeclareAsync(
+            queue: options.ReconciliationQueueName,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: reconQueueArgs,
+            cancellationToken: cancellationToken);
+
+        await channel.QueueBindAsync(
+            queue: options.ReconciliationQueueName,
+            exchange: options.ExchangeName,
+            routingKey: "reconciliation.settlement-ready",
+            cancellationToken: cancellationToken);
+
+        var reconRetryQueueArgs = new Dictionary<string, object?>
+        {
+            ["x-message-ttl"] = options.ConsumerRetryDelayMilliseconds,
+            ["x-dead-letter-exchange"] = string.Empty,
+            ["x-dead-letter-routing-key"] = options.ReconciliationQueueName
+        };
+
+        await channel.QueueDeclareAsync(
+            queue: options.ReconciliationRetryQueueName,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: reconRetryQueueArgs,
             cancellationToken: cancellationToken);
     }
 }

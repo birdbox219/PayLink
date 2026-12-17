@@ -18,6 +18,26 @@ The TopUpNet webhook authenticates the raw body and records normalized evidence 
 
 The [settlement sample](../mocks/settlement/electroco-2026-12-10.csv) and its [manifest](../mocks/settlement/electroco-2026-12-10.manifest.json) contain synthetic paid/refused rows. To exercise a conflict, make the application's local `PL-SETTLE-001` record a terminal released refusal before importing this paid row. The manifest is test data; the upload path still authenticates the source separately.
 
+## Authenticate a settlement upload
+
+The Finance Admin JWT authorizes the upload, but does not prove biller origin. The biller fixture producer signs the manifest with its own key. Set a separate generated key of at least 32 UTF-8 bytes per enabled biller in the API environment (for example, `Settlement__SigningKeys__electroco`, or `ELECTROCO_SETTLEMENT_SIGNING_KEY` with Compose). Keep this key off the upload client. Do not reuse callback, adapter, or JWT signing keys.
+
+Compute HMAC-SHA-256 over these UTF-8 lines, joined by LF with no trailing LF:
+
+1. `paylink-settlement-v1`
+2. The trimmed, lowercase biller code from the route
+3. Standard Base64 of the trimmed UTF-8 file ID (including padding)
+4. Standard Base64 of the trimmed UTF-8 schema version (defaults to `1`)
+5. Business date (`yyyy-MM-dd`)
+6. Coverage start in UTC (`yyyy-MM-ddTHH:mm:ss.fffffffZ`, seven fractional digits)
+7. Coverage end in the same format
+8. `1` if complete, otherwise `0`
+9. Row count (base-10 integer, no grouping)
+10. Principal control total (base-10 decimal with `.` as separator, no grouping, exponent, or trailing fractional zeros)
+11. The lowercase hexadecimal SHA-256 of the exact UTF-8 CSV bytes
+
+Send the 64 hexadecimal HMAC characters as `X-PayLink-Settlement-Signature` with the CSV and manifest fields on `POST /api/admin/reconciliation/{billerCode}`. The request has no trusted-source Boolean. Missing keys or invalid signatures fail closed, while the CSV digest and controls are checked separately. The same authenticated file and digest can be retried without applying its payment effects twice.
+
 ## ElectroCo v2 report material
 
 With `ELECTROCO_API_VERSION=2`, both the API adapter and mock use the key in `ELECTROCO_V2_SIGNING_SECRET`. The new wire format renames the fields, sends integer piasters, and signs method, request target, timestamp and body. The normalized `IBillerAdapter` result is unchanged. Both mock versions look up the same stable payment reference.

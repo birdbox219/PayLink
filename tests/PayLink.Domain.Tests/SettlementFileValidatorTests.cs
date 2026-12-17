@@ -64,6 +64,20 @@ public sealed class SettlementFileValidatorTests
             bytes, ManifestFor(bytes, rowCount: 1, total: 350m), sourceAuthenticated: true));
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("2")]
+    [InlineData("wrong")]
+    public void RejectsOutcomesOutsideTheWireContract(string outcome)
+    {
+        var csv = $"paymentRef,externalRef,principal,currency,outcome\npay-1,ext-1,350.00,EGP,{outcome}\n";
+        var bytes = Encoding.UTF8.GetBytes(csv);
+
+        Assert.Throws<SettlementFileValidationException>(() => new SettlementFileValidator().Validate(
+            bytes, ManifestFor(bytes, rowCount: 1, total: 350m), sourceAuthenticated: true));
+    }
+
     private static SettlementManifest ManifestFor(byte[] bytes, int rowCount, decimal total) => new(
         "ELECTRO", "file-1", "1", new DateOnly(2026, 12, 10), DateTimeOffset.Parse("2026-12-10T00:00:00Z"),
         DateTimeOffset.Parse("2026-12-11T00:00:00Z"), true, rowCount, total, Convert.ToHexString(SHA256.HashData(bytes)));

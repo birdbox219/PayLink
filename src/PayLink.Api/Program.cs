@@ -7,11 +7,14 @@ using PayLink.Api.Auth;
 using PayLink.Api.Health;
 using PayLink.Api.Messaging;
 using PayLink.Api.Notifications;
+using PayLink.Api.Payments;
 using PayLink.Application.Accounts;
 using PayLink.Application.BillerCatalog;
 using PayLink.Application.BillerIntegration;
 using PayLink.Application.Events;
 using PayLink.Application.Notifications;
+using PayLink.Application.Payments;
+using PayLink.Application.Reconciliation;
 using PayLink.Infrastructure.Accounts;
 using PayLink.Infrastructure.BillerIntegration;
 using PayLink.Infrastructure.BillerIntegration.AquaCo;
@@ -21,7 +24,9 @@ using PayLink.Infrastructure.BillerCatalog;
 using PayLink.Infrastructure.Messaging;
 using PayLink.Infrastructure.Notifications;
 using PayLink.Infrastructure.Outbox;
+using PayLink.Infrastructure.Payments;
 using PayLink.Infrastructure.Persistence;
+using PayLink.Infrastructure.Reconciliation;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -57,8 +62,13 @@ builder.Services.AddSingleton<IRefreshTokenGenerator, RefreshTokenGenerator>();
 builder.Services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
 builder.Services.AddScoped<IAccountRegistrationStore, PostgresAccountRegistrationStore>();
 builder.Services.AddScoped<ICustomerRegistrationService, CustomerRegistrationService>();
+builder.Services.AddScoped<IAgentProvisioningStore, PostgresAgentProvisioningStore>();
+builder.Services.AddScoped<IAgentProvisioningService, AgentProvisioningService>();
 builder.Services.AddScoped<IAuthSessionStore, PostgresAuthSessionStore>();
 builder.Services.AddScoped<IAuthSessionService, AuthSessionService>();
+builder.Services.AddScoped<IPasswordResetStore, PostgresPasswordResetStore>();
+builder.Services.AddSingleton<IPasswordResetNotifier, NotificationProviderPasswordResetNotifier>();
+builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IKycUpgradeStore, PostgresKycUpgradeStore>();
 builder.Services.AddScoped<IKycUpgradeService, KycUpgradeService>();
 builder.Services.AddScoped<IWalletReadStore, PostgresWalletReadStore>();
@@ -67,6 +77,9 @@ builder.Services.AddScoped<IAuditReadStore, PostgresAuditReadStore>();
 builder.Services.AddScoped<IResourceReadService, ResourceReadService>();
 builder.Services.AddScoped<ILedgerJournalStore, PostgresLedgerJournalStore>();
 builder.Services.AddScoped<ILedgerJournalService, LedgerJournalService>();
+builder.Services.AddSingleton<ISimulatedCardGateway, SimulatedCardGateway>();
+builder.Services.AddScoped<IWalletTopUpStore, PostgresWalletTopUpStore>();
+builder.Services.AddScoped<IWalletTopUpService, WalletTopUpService>();
 builder.Services.AddScoped<IBillerCatalog, PostgresBillerCatalog>();
 builder.Services.AddScoped<IBillerCallbackInbox, PostgresBillerCallbackInbox>();
 var notificationOptions = new NotificationOptions();
@@ -100,6 +113,7 @@ builder.Services.AddSingleton<MessagingMetrics>();
 builder.Services.AddSingleton<RabbitMqConnectionProvider>();
 builder.Services.AddSingleton<IEventPublisher, RabbitMqEventPublisher>();
 builder.Services.AddSingleton<RabbitMqNotificationConsumerRunner>();
+builder.Services.AddSingleton<RabbitMqReconciliationConsumerRunner>();
 builder.Services.AddScoped<PostgresOutboxStore>();
 builder.Services.AddScoped<IOutboxWriter>(services => services.GetRequiredService<PostgresOutboxStore>());
 builder.Services.AddScoped<IOutboxStore>(services => services.GetRequiredService<PostgresOutboxStore>());
@@ -118,6 +132,48 @@ builder.Services.AddScoped(services => new PaymentOutcomeEventConsumer(
     rabbitMqOptions.MaxConsumerRetries));
 builder.Services.AddHostedService<OutboxPublisherWorker>();
 builder.Services.AddHostedService<RabbitMqNotificationConsumerWorker>();
+builder.Services.AddHostedService<RabbitMqReconciliationConsumerWorker>();
+
+builder.Services.AddSingleton(services =>
+{
+    var options = new PaymentWorkerOptions();
+    services.GetRequiredService<IConfiguration>().GetSection(PaymentWorkerOptions.SectionName).Bind(options);
+    return options;
+});
+builder.Services.AddSingleton<PaymentDispatchSignal>();
+builder.Services.AddScoped<IServiceCatalogReader, PostgresServiceCatalogReader>();
+builder.Services.AddScoped<IPricingRuleReader, SrsPricingRuleReader>();
+builder.Services.AddScoped<IBillerGatewayPort, AdapterBillerGatewayPort>();
+builder.Services.AddScoped<IQuoteStore, PostgresQuoteStore>();
+builder.Services.AddScoped<IAccountRestrictionStore, PostgresAccountRestrictionStore>();
+builder.Services.AddScoped<PostgresPaymentAuthorizationStore>();
+builder.Services.AddScoped<IPaymentIdempotencyStore>(services => services.GetRequiredService<PostgresPaymentAuthorizationStore>());
+builder.Services.AddScoped<IPaymentAuthorizationUnitOfWork>(services => services.GetRequiredService<PostgresPaymentAuthorizationStore>());
+builder.Services.AddScoped<IdempotentPaymentCreator>();
+builder.Services.AddScoped<BillInquiryService>();
+builder.Services.AddScoped<PaymentAuthorizationService>();
+builder.Services.AddScoped<PostgresPaymentDispatchStore>();
+builder.Services.AddScoped<IPaymentDispatchStore>(services => services.GetRequiredService<PostgresPaymentDispatchStore>());
+builder.Services.AddScoped<PaymentDispatchService>();
+builder.Services.AddScoped<PostgresPaymentTimelineAndDisputeStore>();
+builder.Services.AddScoped<IPaymentTimelineReader>(services => services.GetRequiredService<PostgresPaymentTimelineAndDisputeStore>());
+builder.Services.AddScoped<IDisputeCaseStore>(services => services.GetRequiredService<PostgresPaymentTimelineAndDisputeStore>());
+builder.Services.AddScoped<IPaymentCompensationPort, UnsupportedPaymentCompensationPort>();
+builder.Services.AddScoped<PaymentTimelineAndDisputeService>();
+builder.Services.AddScoped<PostgresReconciliationStores>();
+builder.Services.AddScoped<IPaymentSettlementStore>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddScoped<ISettlementRunStore>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddScoped<IPaymentAbsenceQuery>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddScoped<IDiscrepancyCaseStore>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddScoped<IReconciliationConsumerInbox>(services => services.GetRequiredService<PostgresReconciliationStores>());
+builder.Services.AddSingleton<SettlementFileValidator>();
+builder.Services.AddScoped<PaymentEvidenceProcessor>();
+builder.Services.AddScoped<BillerCallbackSettlementBridge>();
+builder.Services.AddScoped<DiscrepancyResolutionService>();
+builder.Services.AddScoped<SettlementFileReconciliationService>();
+builder.Services.AddScoped<ReconciliationWorkerConsumer>();
+builder.Services.AddSingleton<PaymentDispatchWorker>();
+builder.Services.AddHostedService(services => services.GetRequiredService<PaymentDispatchWorker>());
 foreach (var (adapter, port) in new[] { ("ElectroCo", 5001), ("AquaCo", 5002), ("TopUpNet", 5003) })
 {
     builder.Services.AddHttpClient(adapter, client =>
@@ -152,21 +208,30 @@ builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
         Host = builder.Configuration["Database:Host"] ?? "postgres",
         Port = builder.Configuration.GetValue("Database:Port", 5432),
         Database = "paylink",
-        Username = "paylink_api",
+        Username = builder.Configuration["Database:Username"] ?? "paylink_api",
         Password = builder.Configuration["Database:Password"]
             ?? throw new InvalidOperationException("Database:Password is required."),
         Timeout = 3,
-        CommandTimeout = 3
+        CommandTimeout = args.Contains("--migrate", StringComparer.Ordinal) ? 60 : 5
     };
     return NpgsqlDataSource.Create(connection.ConnectionString);
 });
 builder.Services.AddHealthChecks().AddCheck<PostgresReadiness>("postgres");
 
 var app = builder.Build();
+if (args.Contains("--migrate", StringComparer.Ordinal))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<PayLinkDbContext>();
+    await db.Database.MigrateAsync();
+    return;
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapOpenApi();
+app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "PayLink API v1"));
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
 app.MapHealthChecks("/health");

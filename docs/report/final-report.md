@@ -24,6 +24,18 @@ PayLink uses a **hexagonal modular monolith** (`PayLink.Domain` → `PayLink.App
 - **ADR-002 (Module-Owned Data & Financial Writes):** Each module owns its tables and write ports. Only Accounts & Wallet appends balanced ledger lines (`Available`/`Held` derived, never mutable columns). Only Payment Processing advances `Payment` state (`Initiated`, `FundsHeld`, `SentToBiller`, `Unknown`, `Completed`, `Rejected`, `Failed`, `Refunded`). Reconciliation submits normalized evidence through `PaymentEvidenceProcessor` and never mutates balances or terminal states.
 - **ADR-003 (In-Process Commands & Broker-Backed Committed Events):** Synchronous commands invoke owning module ports; external biller I/O executes **after** the `FundsHeld` commit and outside wallet locks; committed outcomes and `SettlementFileReadyEvent` are delivered via a transactional outbox and deduplicated by `ReconciliationWorkerConsumer` (`IReconciliationConsumerInbox`).
 
+### Architecture Styles
+
+Mapped against the ten styles in *Software Architecture Styles & Patterns*, PayLink uses these five styles:
+
+| Style | How it appears in PayLink | Evidence |
+|---|---|---|
+| **Layered (N-tier)** | Primary structure: `Domain` → `Application` → `Infrastructure` / `Api`, with controllers → application services → stores → EF Core → PostgreSQL. ADR-001 calls it a hexagonal modular monolith "inside the layered solution". | `src/PayLink.Domain`, `src/PayLink.Application`, `src/PayLink.Infrastructure`, `src/PayLink.Api`; [ADR-001](../adr/001-modular-monolith.md) |
+| **Client-Server** | Browser/React component (`clients/paylink`) → ASP.NET Core API over HTTP; the API is a client of PostgreSQL and the biller mocks; billers call back into the API via webhooks. | `clients/paylink/src/features/biller-catalog/BillerCatalogAdmin.tsx`, `src/PayLink.Api/Controllers/`, `compose.yaml` |
+| **Messaging** | RabbitMQ broker: transactional outbox → `OutboxPublisherProcessor` → `RabbitMqEventPublisher` → durable queues (`paylink.notifications`), retry queue and dead-letter queue → consumer inbox. ADR-003. | `src/PayLink.Infrastructure/Outbox/PostgresOutboxAndInbox.cs`, `src/PayLink.Infrastructure/Messaging/RabbitMqMessaging.cs`, `src/PayLink.Api/Messaging/MessagingWorkers.cs` |
+| **Publish-Subscribe** | Topic exchange `paylink.events` with routing keys `payment.completed` / `payment.failed`; the notification queue binds to both; the publisher does not know the subscriber; `PaymentOutcomeEventConsumer` handles and deduplicates. | `src/PayLink.Infrastructure/Messaging/RabbitMqMessaging.cs`, `src/PayLink.Application/Events/PaymentOutcomeEventConsumer.cs` |
+| **Web Services** | REST/JSON API documented with OpenAPI; ElectroCo v1/v2 REST, AquaCo SOAP-style XML, and TopUpNet REST adapters and mock services; signed TopUpNet webhook intake and HTTP settlement-file upload. | `src/PayLink.Api/Controllers/`, `src/PayLink.Infrastructure/BillerIntegration/`, `mocks/PayLink.MockBillerHost/` |
+
 ### Quality Attributes Summary (Performance, Availability, Modifiability)
 - **Performance (payment design):** Wallet locks cover only quote/fraud/hold commit; external HTTP dispatch runs post-commit. `[TEAM INPUT — Mostafa: insert observed 100 payments/sec for 60s load test accepted/completed throughput, p95 latency, and queue backlog]`
 - **Availability (payment design):** Live timeouts (10s) and missed callbacks move `SentToBiller -> Unknown` with `P + F` held and persisted `+1, +5, +15` min status checks. Exhaustion or partial/invalid CSV files never release funds. Database loss fails `/health/ready`; broker loss leaves API ready with visible outbox backlog.

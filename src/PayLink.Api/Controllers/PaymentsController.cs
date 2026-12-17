@@ -1,7 +1,11 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PayLink.Api.Payments;
 using PayLink.Application.Accounts;
+using PayLink.Application.Payments;
+using PayLink.Domain.Payments;
 
 namespace PayLink.Api.Controllers;
 
@@ -10,6 +14,134 @@ namespace PayLink.Api.Controllers;
 [Route("api/payments")]
 public sealed class PaymentsController(IResourceReadService resourceRead) : ControllerBase
 {
+    [HttpPost]
+    [Authorize(Roles = "Customer")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public Task<IActionResult> CreateCustomerPayment(
+        [FromBody] AuthorizePaymentRequest request,
+        [FromServices] PaymentAuthorizationService authorizationService,
+        [FromServices] PaymentDispatchSignal dispatchSignal,
+        CancellationToken cancellationToken) =>
+        AuthorizeCoreAsync(
+            PaymentChannel.Direct,
+            request,
+            authorizationService,
+            dispatchSignal,
+            cancellationToken);
+
+    [HttpPost("/api/agent/payments")]
+    [Authorize(Roles = "Agent")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public Task<IActionResult> CreateAgentPayment(
+        [FromBody] AuthorizePaymentRequest request,
+        [FromServices] PaymentAuthorizationService authorizationService,
+        [FromServices] PaymentDispatchSignal dispatchSignal,
+        CancellationToken cancellationToken) =>
+        AuthorizeCoreAsync(
+            PaymentChannel.RetailAgent,
+            request,
+            authorizationService,
+            dispatchSignal,
+            cancellationToken);
+
+    private async Task<IActionResult> AuthorizeCoreAsync(
+        PaymentChannel channel,
+        AuthorizePaymentRequest request,
+        PaymentAuthorizationService authorizationService,
+        PaymentDispatchSignal dispatchSignal,
+        CancellationToken cancellationToken)
+    {
+        if (!AccountsKycController.TryGetActorId(User, out var actorId))
+        {
+            return Forbid();
+        }
+
+        var idempotencyKey = Request.Headers["Idempotency-Key"].ToString().Trim();
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Idempotency-Key header is required.",
+                extensions: new Dictionary<string, object?> { ["code"] = "missing_idempotency_key" });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.QuoteId)
+            || !BillsController.TryParseEgpDecimal(request.AuthorizedTotal, out var authorizedTotal)
+            || !string.Equals(request.Currency?.Trim(), "EGP", StringComparison.OrdinalIgnoreCase))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "QuoteId, valid 2-decimal EGP AuthorizedTotal, and Currency='EGP' are required.",
+                extensions: new Dictionary<string, object?> { ["code"] = "validation_failed" });
+        }
+
+        if (channel == PaymentChannel.RetailAgent && string.IsNullOrWhiteSpace(request.BuyerPhone))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "BuyerPhone is required for retail agent payments.",
+                extensions: new Dictionary<string, object?> { ["code"] = "buyer_phone_required" });
+        }
+
+        try
+        {
+            var result = await authorizationService.AuthorizeAsync(
+                new AuthorizePaymentCommand(
+                    ActorId: actorId.ToString("D"),
+                    Channel: channel,
+                    IdempotencyKey: idempotencyKey,
+                    QuoteId: request.QuoteId,
+                    AuthorizedTotal: authorizedTotal,
+                    Currency: "EGP",
+                    BuyerPhone: request.BuyerPhone,
+                    CorrelationId: HttpContext.TraceIdentifier),
+                cancellationToken);
+
+            if (result.StatusCode == StatusCodes.Status202Accepted)
+            {
+                dispatchSignal.Enqueue(result.PaymentReference);
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.Location))
+            {
+                Response.Headers.Location = result.Location;
+            }
+
+            return new ContentResult
+            {
+                StatusCode = result.StatusCode,
+                Content = result.ResponseBody,
+                ContentType = "application/json"
+            };
+        }
+        catch (IdempotencyConflictException ex)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: ex.Message,
+                extensions: new Dictionary<string, object?> { ["code"] = "idempotency_conflict" });
+        }
+        catch (ArgumentException ex)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: ex.Message,
+                extensions: new Dictionary<string, object?> { ["code"] = "validation_failed" });
+        }
+    }
+
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<PaymentResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -73,7 +205,32 @@ public sealed class SupportPaymentsController(IResourceReadService resourceRead)
                 title: result.ErrorMessage ?? "Payment was not found.",
                 extensions: new Dictionary<string, object?> { ["code"] = result.ErrorCode ?? "payment_not_found" });
     }
+
+    [HttpGet("{reference}/timeline")]
+    [ProducesResponseType<PaymentTimelineView>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetTimeline(
+        string reference,
+        [FromServices] PaymentTimelineAndDisputeService timelineService,
+        CancellationToken cancellationToken)
+    {
+        var timeline = await timelineService.GetSupportTimelineAsync(reference, cancellationToken);
+        return timeline is null
+            ? Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Payment was not found.",
+                extensions: new Dictionary<string, object?> { ["code"] = "payment_not_found" })
+            : Ok(timeline);
+    }
 }
+
+public sealed record AuthorizePaymentRequest(
+    string QuoteId,
+    JsonElement AuthorizedTotal,
+    string Currency,
+    string? BuyerPhone = null);
 
 public sealed record PaymentResponse(
     Guid PaymentId,

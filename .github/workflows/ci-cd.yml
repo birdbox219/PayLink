@@ -45,7 +45,7 @@ jobs:
           printf 'PAYLINK_TEST_DB_OWNER=%s\nPAYLINK_TEST_DB_PORT=55432\nPAYLINK_TEST_DB_API_PASSWORD=%s\n' \
             "$owner_connection" "$api_password" >> "$GITHUB_ENV"
       - run: dotnet test PayLink.slnx -c Release --no-build --logger trx --collect:"XPlat Code Coverage" --results-directory TestResults
-      - name: Ensure integration tests did not skip
+      - name: Enforce integration zero-skip and >70% Domain coverage (NFR-06)
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -58,6 +58,19 @@ jobs:
           skipped = [result.get('testName') for result in results if result.get('outcome') == 'NotExecuted']
           if skipped:
               raise SystemExit('Unexpected skipped tests: ' + ', '.join(skipped))
+
+          domain_rates = []
+          for cov in Path('TestResults').rglob('coverage.cobertura.xml'):
+              root = ElementTree.parse(cov).getroot()
+              for pkg in root.findall('.//package'):
+                  if pkg.attrib.get('name') == 'PayLink.Domain':
+                      domain_rates.append(float(pkg.attrib['line-rate']))
+          if not domain_rates:
+              raise SystemExit('No PayLink.Domain coverage report found.')
+          best_rate = max(domain_rates)
+          print(f'PayLink.Domain line coverage: {best_rate * 100:.2f}%')
+          if best_rate <= 0.70:
+              raise SystemExit(f'PayLink.Domain line coverage {best_rate * 100:.2f}% does not exceed 70%.')
           PY
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -78,7 +91,7 @@ jobs:
             "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
           docker compose config --quiet
           docker compose up --build -d
-      - name: Verify database readiness, API and OpenAPI
+      - name: Verify database readiness, API, Swagger, and mocks
         run: |
           for attempt in {1..30}; do
             if curl -fsS --max-time 5 http://127.0.0.1:8080/health | grep -Fx Healthy; then
@@ -87,8 +100,13 @@ jobs:
             if [ "$attempt" = 30 ]; then exit 1; fi
             sleep 2
           done
+          curl -fsS http://127.0.0.1:8080/health/live | grep -Fx Healthy
+          curl -fsS http://127.0.0.1:8080/health/ready | grep -Fx Healthy
           curl -fsS http://127.0.0.1:8080/api/system/info | jq -e '.service == "PayLink API"'
           curl -fsS http://127.0.0.1:8080/openapi/v1.json | jq -e '.paths["/api/system/info"].get != null'
+          curl -fsS http://127.0.0.1:8080/swagger/index.html >/dev/null
+          curl -fsS http://127.0.0.1:5001/health >/dev/null
+          curl -fsS http://127.0.0.1:5002/health >/dev/null
       - name: Startup diagnostics
         if: failure()
         run: docker compose logs --no-color --tail=100
