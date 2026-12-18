@@ -175,7 +175,7 @@ check /health/ready
 check /api/system/info
 check /openapi/v1.json
 web_code=$(curl -s -o /tmp/paylink-probe -w '%{http_code}' --max-time 5 "$web/" || echo 000)
-printf '    %-20s HTTP %s\n' "web /" "$web_code"
+printf '    %-20s HTTP %s\n' "web-root" "$web_code"
 [ "$web_code" = 200 ] || status=1
 rm -f /tmp/paylink-probe
 exit $status

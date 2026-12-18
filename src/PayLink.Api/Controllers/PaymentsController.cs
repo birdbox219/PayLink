@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PayLink.Api.Observability;
 using PayLink.Api.Payments;
 using PayLink.Application.Accounts;
 using PayLink.Application.Payments;
@@ -12,7 +13,7 @@ namespace PayLink.Api.Controllers;
 [ApiController]
 [Authorize(Roles = "Customer,Agent")]
 [Route("api/payments")]
-public sealed class PaymentsController(IResourceReadService resourceRead) : ControllerBase
+public sealed class PaymentsController(IResourceReadService resourceRead, PayLinkTelemetry telemetry) : ControllerBase
 {
     [HttpPost]
     [Authorize(Roles = "Customer")]
@@ -126,6 +127,7 @@ public sealed class PaymentsController(IResourceReadService resourceRead) : Cont
                 Response.Headers.Location = result.Location;
             }
 
+            telemetry.RecordAuthorization(channel.ToString(), result.StatusCode);
             return new ContentResult
             {
                 StatusCode = result.StatusCode,

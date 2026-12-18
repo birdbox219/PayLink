@@ -41,8 +41,12 @@ export function ConfirmDialog({
       } else {
         dialog.setAttribute("open", "");
       }
-    } else if (!open && dialog.open) {
-      dialog.close();
+    } else if (!open && (dialog.open || dialog.hasAttribute("open"))) {
+      if (typeof dialog.close === "function") {
+        dialog.close();
+      } else {
+        dialog.removeAttribute("open");
+      }
     }
   }, [open]);
 
@@ -82,7 +86,12 @@ export function ConfirmDialog({
 
     const onPointerUp = (event: PointerEvent) => {
       if (!busy && pressedOutsideRef.current && isOutside(event)) {
-        dialog.close();
+        if (typeof dialog.close === "function") {
+          dialog.close();
+        } else {
+          dialog.removeAttribute("open");
+          onCancel();
+        }
       }
       pressedOutsideRef.current = false;
     };
@@ -110,8 +119,13 @@ export function ConfirmDialog({
           autoFocus
           disabled={busy}
           onClick={() => {
-            dialogRef.current?.close();
-            onCancel();
+            const dialog = dialogRef.current;
+            if (dialog && typeof dialog.close === "function" && dialog.open) {
+              dialog.close();
+            } else {
+              dialog?.removeAttribute("open");
+              onCancel();
+            }
           }}
         >
           {cancelLabel}
