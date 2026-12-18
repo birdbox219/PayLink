@@ -112,7 +112,7 @@ def main():
         login_status, login_headers, login_body = fetch(
             f"{base}/api/auth/login",
             method="POST",
-            headers={"Content-Type": "application/json", "X-PayLink-Session": "cookie"},
+            headers={"Content-Type": "application/json", "X-PayLink-Web": "1"},
             data=json.dumps({"identifier": email, "password": pw}).encode(),
             ctx=ctx,
         )

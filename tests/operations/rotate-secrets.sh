@@ -16,7 +16,8 @@ trap cleanup EXIT
 api_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
 web_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
 
-(cd "$scratch" && bash "$PWD/scripts/local-secrets.sh" .env)
+here=$PWD
+(cd "$scratch" && bash "$here/scripts/local-secrets.sh" .env)
 cat >> "$scratch/.env" <<EOF
 COMPOSE_PROFILES=topupnet
 RABBITMQ_USER=paylink
@@ -38,10 +39,10 @@ services:
   topupnet-mock:
     ports: !reset []
   paylink-api:
-    ports:
+    ports: !override
       - "127.0.0.1:${api_port}:8080"
   paylink-web:
-    ports:
+    ports: !override
       - "127.0.0.1:${web_port}:8080"
 EOF
 

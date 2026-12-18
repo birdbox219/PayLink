@@ -95,8 +95,60 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check repository secret hygiene
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+
+          tracked = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+          bad_files = [
+              f for f in tracked
+              if re.search(r'(^|/)\.env(\.|$)|(^|/)\.paylink\.env$|\.(pem|key|pfx|p12)$', f)
+              and not f.endswith('.example')
+          ]
+          if bad_files:
+              raise SystemExit('Forbidden secret/env files tracked in Git: ' + ', '.join(bad_files))
+
+          for path in tracked:
+              try:
+                  content = open(path, 'r', encoding='utf-8', errors='ignore').read()
+              except OSError:
+                  continue
+              if re.search(r'-----BEGIN (?:RSA|EC|OPENSSH|DSA|PRIVATE) KEY-----', content):
+                  raise SystemExit(f'Private key material detected in {path}')
+          print(f'Repository secret hygiene passed ({len(tracked)} tracked files checked)')
+          PY
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Scan .NET dependencies for known vulnerabilities
+        run: |
+          dotnet restore PayLink.slnx
+          output=$(dotnet list PayLink.slnx package --vulnerable --include-transitive --no-restore)
+          printf '%s\n' "$output"
+          if printf '%s\n' "$output" | grep -qi 'has the following vulnerable packages'; then
+            echo 'Vulnerable NuGet packages detected.' >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/paylink/package-lock.json
+      - name: Audit production frontend dependencies
+        working-directory: clients/paylink
+        run: |
+          npm ci --omit=dev
+          npm audit --omit=dev --audit-level=high
+
   docker-verify:
-    needs: [build-lint-test, client]
+    needs: [build-lint-test, client, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -112,7 +164,7 @@ jobs:
           printf 'PAYLINK_AUTH_ISSUER=ci\nPAYLINK_AUTH_AUDIENCE=ci\n' >> .env
           docker compose config --quiet
           docker compose --profile topupnet up --build -d
-      - name: Verify database readiness, API, Swagger, and mocks
+      - name: Verify database readiness, API, Swagger, metrics, and security headers
         run: |
           for attempt in {1..30}; do
             if curl -fsS --max-time 5 http://127.0.0.1:8080/health | grep -Fx Healthy; then
@@ -123,19 +175,24 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8080/health/live | grep -Fx Healthy
           curl -fsS http://127.0.0.1:8080/health/ready | grep -Fx Healthy
+          curl -fsS http://127.0.0.1:8080/metrics | grep -q 'paylink_outbox_pending'
           curl -fsS http://127.0.0.1:8080/api/system/info | jq -e '.service == "PayLink API"'
           curl -fsS http://127.0.0.1:8080/openapi/v1.json | jq -e '.paths["/api/system/info"].get != null'
           curl -fsS http://127.0.0.1:8080/openapi/v1.json | python3 tests/e2e/contract.py
           curl -fsS http://127.0.0.1:8080/swagger/index.html >/dev/null
           curl -fsS http://127.0.0.1:5001/health >/dev/null
           curl -fsS http://127.0.0.1:5002/health >/dev/null
-      - name: Browser journeys and accessibility
+          python3 tests/operations/security-scan.py --base http://127.0.0.1:3000
+      - name: Browser journeys, accessibility, restore, and privacy scan
         run: |
+          export FIXTURE_PASSWORD="Aa7!$(openssl rand -hex 24)"
+          echo "::add-mask::$FIXTURE_PASSWORD"
           npm ci --prefix clients/paylink
           python3 -m pip install playwright==1.55.0
           python3 -m playwright install --with-deps chromium
           bash tests/e2e/compose.sh
           bash tests/operations/restore.sh "$(docker compose ps -q postgres)"
+          bash tests/operations/check-privacy.sh .env
       - name: Rehearse isolated HTTPS deployment and web rollback
         run: |
           sudo apt-get update -qq
@@ -145,3 +202,25 @@ jobs:
       - name: Startup diagnostics
         if: failure()
         run: docker compose logs --no-color --tail=100
+
+  ops-rehearsals:
+    needs: [build-lint-test, client, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build Release API & mock binaries for operational drills
+        run: |
+          dotnet restore PayLink.slnx
+          dotnet build PayLink.slnx -c Release --no-restore
+      - name: Rehearse populated DB upgrade
+        run: bash tests/operations/upgrade.sh
+      - name: Rehearse JWT and provider secret rotation
+        run: bash tests/operations/rotate-secrets.sh
+      - name: Rehearse post-provider-commit crash recovery and fault isolation
+        run: |
+          bash tests/operations/crash-window.sh
+          bash tests/operations/faults.sh
