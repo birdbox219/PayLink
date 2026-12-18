@@ -48,10 +48,13 @@ public sealed class PostgresLedgerIntegrityJob(PayLinkDbContext db) : ILedgerInt
             LEFT JOIN payments p ON p."Id" = j."PaymentId"
             WHERE NOT EXISTS (
                 SELECT 1 FROM audit_logs a WHERE a."EntityRef" = j."EventReference"
-                OR (a."EntityType" = 'Payment' AND a."EntityRef" = p."Reference" AND (
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM audit_logs a
+                WHERE a."EntityType" = 'Payment' AND a."EntityRef" = p."Reference" AND (
                     (j."Kind" = 'Hold' AND a."Action" = 'payment_authorized') OR
                     (j."Kind" = 'Capture' AND a."Action" IN ('payment_completed','payment_settled_completed')) OR
-                    (j."Kind" = 'Release' AND a."Action" IN ('payment_refunded','payment_settled_refunded'))))
+                    (j."Kind" = 'Release' AND a."Action" IN ('payment_refunded','payment_settled_refunded')))
             )
             ORDER BY 1,2,3
             """).ToListAsync(cancellationToken);

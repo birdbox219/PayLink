@@ -1,0 +1,42 @@
+@startuml
+title Full refund after a completed sale
+hide footbox
+autonumber
+actor "Customer or agent" as Payer
+participant "Refund API" as API
+actor Support
+database "PostgreSQL" as DB
+Payer -> API : Payment reference, reason, request key
+API -> DB : Verify ownership and Completed state\nRecord dispute and audit
+API --> Payer : Dispute ID
+Support -> API : Review with evidence and decision key
+API -> DB : Check replay, lock case and funding wallet
+alt Same key and decision
+  DB --> API : Recorded outcome
+else Decline
+  API -> DB : Record evidence, decision and audit
+else Approve
+  group One transaction
+    API -> DB : Create a distinct refund reference\n+T to original wallet, -F to fee income
+    alt Biller reversal
+      API -> DB : -P to biller payable
+    else PayLink redress
+      API -> DB : -P to PayLink redress
+    end
+    opt Agent commission C > 0
+      API -> DB : +C to commission expense\n-R to available and -(C-R) to receivable
+      note right: R is the recoverable portion of C.
+    end
+    API -> DB : Save decision, balanced journal and audit\nKeep the sale Completed
+  end
+end
+API --> Support : Recorded decision
+Payer -> API : GET refund history for original reference
+API --> Payer : Decision and refund reference if approved
+opt Approved retail refund
+  Payer -> API : Record separate cash return reference
+  API -> DB : Record acknowledgement without another refund
+  Payer -> API : Later float funding
+  API -> DB : Recover outstanding receivable from incoming float
+end
+@enduml

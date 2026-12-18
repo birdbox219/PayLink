@@ -3,10 +3,10 @@ export type KycTier = "Basic" | "Verified";
 export type AccountStatus = "Active" | "Suspended";
 
 export type AuthTokenResponse = {
-  accessToken: string;
+  accessToken?: string;
   tokenType: string;
   accessTokenExpiresAt: string;
-  refreshToken: string;
+  refreshToken?: string;
   refreshTokenExpiresAt: string;
   userId: string;
   role: AuthRole;
@@ -193,6 +193,7 @@ export type BillInquiryRequest = {
 };
 
 export type BillInquiryResponse = {
+  unverified?: boolean;
   quoteId: string;
   channel: "Direct" | "RetailAgent";
   billerCode: string;
@@ -233,6 +234,8 @@ export type PaymentCreationResponse = {
 };
 
 export type PaymentResponse = {
+  externalReference?: string | null;
+  failureReason?: string | null;
   paymentId: string;
   reference: string;
   ownerId: string;

@@ -1,0 +1,11 @@
+{
+    auto_https disable_redirects
+    admin off
+}
+
+https://localhost {
+    tls internal
+    reverse_proxy paylink-web:8080 {
+        header_up Host paylink-web
+    }
+}

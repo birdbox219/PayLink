@@ -1,0 +1,13 @@
+case,role,participant_id,facilitator,decision_owner,revision,utc,environment,actual,feedback,evidence,verdict,defect,retest
+C1,Customer,,,,,,,,,,Pending,,
+C2,Customer,,,,,,,,,,Pending,,
+C3,Customer,,,,,,,,,,Pending,,
+G1,Agent,,,,,,,,,,Pending,,
+G2,Agent,,,,,,,,,,Pending,,
+A1,Admin,,,,,,,,,,Pending,,
+A2,Admin,,,,,,,,,,Pending,,
+S1,Support,,,,,,,,,,Pending,,
+S2,Support,,,,,,,,,,Pending,,
+F1,Finance,,,,,,,,,,Pending,,
+F2,Finance,,,,,,,,,,Pending,,
+R1,Auditor,,,,,,,,,,Pending,,

@@ -1,3 +1,4 @@
+using PayLink.Api.Auth;
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using Microsoft.AspNetCore.Authorization;
@@ -74,7 +75,7 @@ public sealed class AuthController(
     public async Task<IActionResult> Refresh(RefreshRequest request, CancellationToken cancellationToken)
     {
         var result = await sessionService.RefreshAsync(
-            new RefreshSessionCommand(request.RefreshToken),
+            new RefreshSessionCommand(BrowserSession.Requested(Request) ? Request.Cookies["paylink_refresh"] ?? "" : request.RefreshToken),
             cancellationToken);
 
         return MapAuthResult(result);
@@ -96,8 +97,10 @@ public sealed class AuthController(
             sessionFamilyId = parsedFamilyId;
         }
 
+        var web = BrowserSession.Requested(Request);
+        if (web) BrowserSession.Write(HttpContext, null);
         var result = await sessionService.LogoutAsync(
-            new LogoutSessionCommand(request?.RefreshToken, sessionFamilyId),
+            new LogoutSessionCommand(web ? Request.Cookies["paylink_refresh"] : request?.RefreshToken, sessionFamilyId),
             cancellationToken);
 
         return result.Status switch
@@ -201,10 +204,26 @@ public sealed class AuthController(
         };
     }
 
+    private IActionResult IssueSession(AuthTokenResponse session)
+    {
+        if (!BrowserSession.Requested(Request)) return Ok(session);
+        BrowserSession.Write(HttpContext, session);
+        return Ok(new
+        {
+            session.UserId,
+            session.Role,
+            session.Status,
+            session.KycTier,
+            session.AccessTokenExpiresAt,
+            session.RefreshTokenExpiresAt,
+            tokenType = "Cookie"
+        });
+    }
+
     private IActionResult MapAuthResult(AuthResult result) =>
         result.Status switch
         {
-            AuthStatus.Authenticated => Ok(AuthTokenResponse.From(result.Session!)),
+            AuthStatus.Authenticated => IssueSession(AuthTokenResponse.From(result.Session!)),
 
             AuthStatus.Unauthorized => Problem(
                 statusCode: StatusCodes.Status401Unauthorized,

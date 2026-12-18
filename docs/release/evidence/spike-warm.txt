@@ -1,0 +1,8 @@
+2026-12-18T09:30:05Z payments=1854 unique_completed=1854
+BEGIN
+1858|1858|1858|0
+Capture|1858
+Funding|479
+Hold|1858
+DO
+COMMIT

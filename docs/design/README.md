@@ -15,6 +15,8 @@ Pattern rationale and quality-attribute analysis: [State and Chain of Responsibi
 | [05 · Payment lifecycle](05-state-payment.puml) | The nine legal state-to-state transitions. Duplicate evidence is not a transition. | §3.1; US-11–14 |
 | [06 · Database ER](06-er-database.puml) | The 15 foundation tables and the records needed for balanced posting, scoped replay, batch settlement and asynchronous work. | §§3, 4, 7.2 |
 
+[Completed-sale refunds](07-completed-refund.puml) cover US-24 and AC-13. [Outcome evidence and delivery](08-outcome-evidence.puml) covers US-14, US-26–28, US-30, US-32 and US-38.
+
 ### Reading the logical schema
 
 - **One authorization:** claim `(actor, operation, key)` first. A rejected attempt can reference an unspent quote; `Holds.quote_id` is unique for the lifetime of the quote. For fixed bills, also enforce unique `Payments.invoice_id` among `FundsHeld`, `SentToBiller`, `Unknown` and `Completed` rows. Different quotes or wallets cannot bypass that guard.

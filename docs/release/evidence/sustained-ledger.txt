@@ -1,0 +1,15 @@
+BEGIN
+ payments | distinct_refs | completed | pending
+----------+---------------+-----------+---------
+     6000 |          6000 |      6000 |       0
+(1 row)
+
+  Kind   | count
+---------+-------
+ Capture |  6000
+ Funding |  1500
+ Hold    |  6000
+(3 rows)
+
+DO
+COMMIT

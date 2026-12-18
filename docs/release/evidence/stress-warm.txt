@@ -1,0 +1,13 @@
+2026-12-18T09:28:20Z payments=5299 unique_completed=4523
+2026-12-18T09:28:21Z payments=5299 unique_completed=4695
+2026-12-18T09:28:22Z payments=5299 unique_completed=4830
+2026-12-18T09:28:23Z payments=5299 unique_completed=4994
+2026-12-18T09:28:24Z payments=5299 unique_completed=5133
+2026-12-18T09:28:26Z payments=5299 unique_completed=5299
+BEGIN
+5303|5303|5303|0
+Capture|5303
+Funding|1339
+Hold|5303
+DO
+COMMIT

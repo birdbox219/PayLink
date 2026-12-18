@@ -53,6 +53,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
   const [idempotencyKey, setIdempotencyKey] = useState("");
 
   const [activePayment, setActivePayment] = useState<PaymentResponse | null>(null);
+  const receiptRef = useRef<string | null>(null);
   const [disputes, setDisputes] = useState<DisputeView[]>([]);
   const [refundReason, setRefundReason] = useState("");
   const [cashReturnRef, setCashReturnRef] = useState("");
@@ -141,9 +142,6 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
     if (!activePayment) return;
     const presentation = describePaymentState(activePayment.state);
     if (presentation.isTerminal) {
-      if (activePayment.state === "Completed") {
-        void loadRefundRequests(activePayment.reference);
-      }
       onPaymentSettled?.();
       return;
     }
@@ -156,8 +154,17 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
   }, [activePayment?.reference, activePayment?.state]);
 
   async function loadPaymentStatus(reference: string, silent = false) {
+    if (silent && receiptRef.current !== reference) return;
+    if (receiptRef.current !== reference) {
+      receiptRef.current = reference;
+      setDisputes([]);
+      setRefundReason("");
+      setCashReturnRef("");
+      setActivePayment(null);
+    }
     try {
       const payment = await apiJson<PaymentResponse>(`/api/payments/${encodeURIComponent(reference)}`);
+      if (receiptRef.current !== reference) return;
       setActivePayment(payment);
       const info = describePaymentState(payment.state);
       if (!silent || info.isTerminal) {
@@ -176,9 +183,9 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
   async function loadRefundRequests(reference: string) {
     try {
       const rows = await apiJson<DisputeView[]>(`/api/payments/${encodeURIComponent(reference)}/refund-requests`);
-      setDisputes(rows);
+      if (receiptRef.current === reference) setDisputes(rows);
     } catch {
-      // Ignore if caller doesn't have access or none exist
+      if (receiptRef.current === reference) setError("Cannot load refund history. Refresh status before requesting a refund.");
     }
   }
 
@@ -244,6 +251,8 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      receiptRef.current = null;
+      setDisputes([]);
       setQuote(result);
       setNowMs(Date.now());
       setActivePayment(null);
@@ -298,6 +307,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
       });
 
       clearPendingKey(`pay:${quote.quoteId}`);
+      setQuote(null);
       rememberPaymentReference({
         reference: created.reference,
         billerCode: quote.billerCode,
@@ -322,7 +332,15 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
         });
         await loadPaymentStatus(err.reference);
       }
-      const msg = err instanceof Error ? err.message : "Payment authorization failed.";
+      const invalidQuote = err instanceof ApiError && !err.reference &&
+        ["Expired", "ServiceDisabled", "PriceConsentMismatch", "price_changed", "quote_not_found"].includes(err.code ?? "");
+      if (invalidQuote) {
+        clearPendingKey(`pay:${quote.quoteId}`);
+        setQuote(null);
+        setIdempotencyKey("");
+      }
+      const msg = invalidQuote ? "This quote is no longer valid. Check the service and request a new quote."
+        : err instanceof Error ? err.message : "Payment authorization failed.";
       setError(msg);
       announceAssertive(msg);
     } finally {
@@ -587,6 +605,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
                 <dd className="egp-amount">{formatEgp(quote.commission, quote.currency)}</dd>
               </>
             )}
+            {quote.unverified && <><dt>Verification</dt><dd>Unverified amount. Funds stay held until batch settlement.</dd></>}
             <dt>Quote Expires In</dt>
             <dd>
               <strong>{countdown?.label}</strong>
@@ -639,7 +658,8 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
             <StatusBadge state={activePayment.state} />
           </div>
 
-          <p>{describePaymentState(activePayment.state).detail}</p>
+          <p>{activePayment.failureReason || describePaymentState(activePayment.state).detail}</p>
+          {activePayment.externalReference && <p>Biller reference <strong className="mono">{activePayment.externalReference}</strong></p>}
 
           <dl className="dl-grid">
             <dt>Principal</dt>
@@ -701,6 +721,8 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
                         <span className="egp-amount">{formatEgp(d.refundAmount, d.currency)}</span>
                       </div>
                       <div>Reason: {d.reason}</div>
+                      {d.refundReference && <div>Refund reference <strong className="mono">{d.refundReference}</strong></div>}
+                      {d.cashReturnReference && <div>Cash return reference <strong className="mono">{d.cashReturnReference}</strong></div>}
                       {d.cashReturnStatus !== "NotApplicable" && (
                         <div>Cash Return Status: {d.cashReturnStatus}</div>
                       )}

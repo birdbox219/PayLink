@@ -1,6 +1,12 @@
 import type { AuthRole, AuthSession, AuthTokenResponse } from "./types";
 
-const SESSION_KEY = "paylink.session.v1";
+const SESSION_KEY = "paylink.session.v2";
+let memory: AuthSession | null = null;
+localStorage.removeItem("paylink.session.v1");
+localStorage.removeItem("paylink.recent-payments.v1");
+for (const key of Object.keys(localStorage)) {
+  if (key.startsWith("paylink.idem.")) localStorage.removeItem(key);
+}
 
 type SessionListener = (session: AuthSession | null) => void;
 const listeners = new Set<SessionListener>();
@@ -9,9 +15,8 @@ function isValidSessionShape(value: unknown): value is AuthSession {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<AuthSession>;
   return (
-    typeof candidate.accessToken === "string" &&
-    candidate.accessToken.length > 0 &&
-    typeof candidate.refreshToken === "string" &&
+    candidate.tokenType === "Cookie" &&
+    typeof candidate.accessTokenExpiresAt === "string" &&
     typeof candidate.userId === "string" &&
     typeof candidate.role === "string"
   );
@@ -19,6 +24,7 @@ function isValidSessionShape(value: unknown): value is AuthSession {
 
 export function loadSession(): AuthSession | null {
   try {
+    if (memory) return memory;
     const raw = window.localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
@@ -30,13 +36,20 @@ export function loadSession(): AuthSession | null {
 
 export function saveSession(tokens: AuthTokenResponse): AuthSession {
   const session: AuthSession = { ...tokens };
-  window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  // Browser credentials are HttpOnly. Bearer clients can only retain credentials in memory.
+  memory = session.tokenType === "Cookie" ? null : session;
+  if (!memory) {
+    const { userId, role, status, kycTier, tokenType, accessTokenExpiresAt, refreshTokenExpiresAt } = session;
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ userId, role, status, kycTier, tokenType, accessTokenExpiresAt, refreshTokenExpiresAt }));
+  }
   listeners.forEach((listener) => listener(session));
   return session;
 }
 
 export function clearSession(): void {
+  memory = null;
   window.localStorage.removeItem(SESSION_KEY);
+  for (const key of Object.keys(sessionStorage)) if (key.startsWith("paylink.")) sessionStorage.removeItem(key);
   listeners.forEach((listener) => listener(null));
 }
 

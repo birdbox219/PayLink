@@ -18,13 +18,17 @@ public sealed class OutboxPublisherWorker(
         }
 
         var interval = TimeSpan.FromSeconds(Math.Max(1, outboxOptions.PollIntervalSeconds));
-        using var timer = new PeriodicTimer(interval);
-
-        await RunBatchAsync(stoppingToken);
-
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        // A full batch suggests additional eligible work. Keep claim transactions
+        // bounded, but avoid imposing the idle polling delay on a busy queue.
+        while (!stoppingToken.IsCancellationRequested)
         {
-            await RunBatchAsync(stoppingToken);
+            var batch = await RunBatchAsync(stoppingToken);
+            if (batch.Published > 0 && batch.Failed == 0 && batch.Published == outboxOptions.BatchSize)
+            {
+                continue;
+            }
+
+            await Task.Delay(interval, stoppingToken);
         }
     }
 

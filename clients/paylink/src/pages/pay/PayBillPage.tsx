@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { BillInquiryFlow } from "../../components/BillInquiryFlow";
 import { StatusBadge } from "../../components/StatusBadge";
-import { apiJson } from "../../lib/apiClient";
+import { paymentPage } from "../../lib/apiClient";
 import { getRememberedPayments, type RememberedPayment } from "../../lib/idempotency";
 import { formatEgp } from "../../lib/money";
 import type { AuthSession, PaymentResponse } from "../../lib/types";
@@ -12,13 +12,20 @@ export function PayBillPage({ session: _session }: { session: AuthSession }) {
   const [remembered, setRemembered] = useState<RememberedPayment[]>(() => getRememberedPayments());
   const [loadingHistory, setLoadingHistory] = useState(true);
 
-  async function loadHistory() {
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [pageError, setPageError] = useState(false);
+  async function loadHistory(after?: string) {
     setLoadingHistory(true);
     try {
-      const rows = await apiJson<PaymentResponse[]>("/api/payments");
-      setHistory(rows);
+      const payments = await paymentPage(after);
+      setCursor(payments.next);
+      setPageError(false);
+      setHistory(previous => after
+        ? [...previous, ...payments.rows.filter(row => !previous.some(old => old.paymentId === row.paymentId))]
+        : payments.rows);
       setRemembered(getRememberedPayments());
     } catch {
+      setPageError(true);
       // Keep local remembered references even if history refresh hits a transient issue
       setRemembered(getRememberedPayments());
     } finally {
@@ -121,6 +128,8 @@ export function PayBillPage({ session: _session }: { session: AuthSession }) {
             </table>
           </div>
         )}
+        {pageError && <p role="alert">Could not update history. Please retry.</p>}
+        {cursor && <button type="button" className="btn btn-secondary" onClick={() => void loadHistory(cursor)}>Load older payments</button>}
       </section>
     </div>
   );

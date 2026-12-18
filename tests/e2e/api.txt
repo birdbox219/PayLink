@@ -1,0 +1,102 @@
+POST /api/accounts/kyc/upgrade 201 400 401 403 409
+GET /api/accounts/me/devices 200 401
+POST /api/accounts/me/devices 201 400 401
+DELETE /api/accounts/me/devices/{id} 204 401 404
+GET /api/accounts/me/kyc 200 401 403 404
+GET /api/accounts/me/limits 200
+GET /api/accounts/me/notification-preferences 200
+PUT /api/accounts/me/notification-preferences 200
+POST /api/admin/agents 201 400 401 403 409
+GET /api/admin/batches/netco/{businessDate} 200
+GET /api/admin/billers 200
+POST /api/admin/billers 200
+GET /api/admin/billers/{biller} 200
+PUT /api/admin/billers/{biller} 200
+GET /api/admin/billers/{biller}/services 200
+POST /api/admin/billers/{biller}/services 200
+GET /api/admin/billers/{biller}/services/{service} 200
+PUT /api/admin/billers/{biller}/services/{service} 200
+GET /api/admin/configs 200
+PUT /api/admin/configs/{ruleKey} 200
+GET /api/admin/operations 200
+GET /api/admin/reconciliation/runs/{runId} 200 401 403 404
+POST /api/admin/reconciliation/{billerCode} 200 202 400 401 403 409
+GET /api/admin/reports/daily 200
+GET /api/admin/reports/ledger-integrity 200
+POST /api/agent/payments 202 400 401 403 409 422 429
+POST /api/agent/refund-requests/{id}/cash-return 200
+GET /api/audit/events 200 401 403
+POST /api/auth/login 200 400 401 403
+POST /api/auth/logout 204 400 401
+POST /api/auth/password-reset/confirm 204 400 401 403
+POST /api/auth/password-reset/requests 202 400
+POST /api/auth/refresh 200 400 401 403
+POST /api/auth/register 201 400 409
+GET /api/billers 200
+GET /api/billers/{biller}/services 200
+POST /api/bills/inquire 200 400 401 403 422 503
+GET /api/payments 200 401 403
+POST /api/payments 202 400 401 403 409 422 429
+GET /api/payments/{reference} 200 401 403 404
+GET /api/payments/{reference}/refund-requests 200
+POST /api/payments/{reference}/refund-requests 200
+POST /api/support/accounts/{userId}/block 200 400 401 403 404
+GET /api/support/accounts/{userId}/restrictions 200 401 403
+POST /api/support/accounts/{userId}/unblock 200 400 401 403 404
+GET /api/support/discrepancies 200 401 403
+POST /api/support/discrepancies/{conflictKey}/resolution 200 400 401 403 404 409
+GET /api/support/kyc-requests 200 401 403
+POST /api/support/kyc-requests/{id}/decision 200 400 401 403 404 409
+GET /api/support/payments/{reference} 200 401 403 404
+GET /api/support/payments/{reference}/timeline 200 401 403 404
+GET /api/support/refund-requests 200
+POST /api/support/refund-requests/{id}/approve 200
+POST /api/support/refund-requests/{id}/decline 200
+GET /api/system/info 200
+GET /api/wallets/me 200 401 403 404
+GET /api/wallets/me/ledger 200 400 401 403 404
+GET /api/wallets/me/topups/{reference} 200 401 403 404
+POST /api/wallets/topup/agent-cash 201 400 401 403 404 409 422
+POST /api/wallets/topup/card 201 400 401 403 409 422 503
+GET /api/wallets/{walletId}/ledger 200 400 401 403 404
+POST /api/webhooks/{billerCode} 200 400 401
+AuthorizePaymentRequest.authorizedTotal required #/components/schemas/JsonElement
+AuthorizePaymentRequest.buyerPhone optional ['null', 'string']
+AuthorizePaymentRequest.currency required string
+AuthorizePaymentRequest.quoteId required string
+BillInquiryResponse.accountReference required string
+BillInquiryResponse.billerCode required string
+BillInquiryResponse.billingPeriod required ['null', 'string']
+BillInquiryResponse.channel required string
+BillInquiryResponse.commission required string
+BillInquiryResponse.currency required string
+BillInquiryResponse.expiresAtUtc required string
+BillInquiryResponse.fee required string
+BillInquiryResponse.invoiceId required ['null', 'string']
+BillInquiryResponse.pricingVersion required string
+BillInquiryResponse.principal required string
+BillInquiryResponse.quoteId required string
+BillInquiryResponse.serviceCode required string
+BillInquiryResponse.total required string
+BillInquiryResponse.unverified optional boolean
+PaymentResponse.agentId required ['null', 'string']
+PaymentResponse.businessDate required string
+PaymentResponse.channel required string
+PaymentResponse.commission required string
+PaymentResponse.createdAt required string
+PaymentResponse.currency required string
+PaymentResponse.externalReference required ['null', 'string']
+PaymentResponse.failureReason optional ['null', 'string']
+PaymentResponse.fee required string
+PaymentResponse.fundingWalletId required string
+PaymentResponse.ownerId required string
+PaymentResponse.payerId required string
+PaymentResponse.paymentId required string
+PaymentResponse.principal required string
+PaymentResponse.reference required string
+PaymentResponse.state required string
+PaymentResponse.total required string
+BillInquiryRequest.accountReference required string
+BillInquiryRequest.billerCode required string
+BillInquiryRequest.declaredPrincipal optional None
+BillInquiryRequest.serviceCode required string

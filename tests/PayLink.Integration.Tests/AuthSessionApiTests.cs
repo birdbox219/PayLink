@@ -1,3 +1,8 @@
+using System.Security.Claims;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Routing;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
@@ -24,6 +29,102 @@ public sealed class AuthSessionApiTests
     private const string Issuer = "paylink-auth-session-tests";
     private const string Audience = "paylink-test-api";
     private const string Key = "integration-test-only-paylink-session-signing-key";
+
+    [Fact]
+    public async Task ControllerAccessMatrixDeniesAnonymousExpiredAndWrongRoleRequests()
+    {
+        using var app = CreateApp(new InMemoryAccountsAndSessionsStore());
+        using var client = app.CreateClient();
+        var endpoints = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>().Where(e => e.Metadata.GetMetadata<ControllerActionDescriptor>() != null);
+        var matrix = new List<string>();
+        string[] roles = ["Customer", "Agent", "Support", "Admin", "Auditor"];
+        var tokens = roles.ToDictionary(role => role, role => TestToken(role, DateTime.UtcNow.AddMinutes(5)));
+        var expired = TestToken("Admin", DateTime.UtcNow.AddHours(-1));
+        foreach (var endpoint in endpoints)
+        {
+            var policies = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
+            var anonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() != null || policies.Count == 0;
+            var allowed = roles.Where(role => policies.All(p =>
+                string.IsNullOrWhiteSpace(p.Roles) || p.Roles.Split(',').Contains(role))).ToArray();
+            var path = "/" + endpoint.RoutePattern.RawText!.TrimStart('/');
+            foreach (var method in endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)
+            {
+                matrix.Add($"{method} {path} {(anonymous ? "NoBearer" : string.Join(',', allowed))}");
+                if (anonymous) continue;
+                var url = Regex.Replace(path, @"\{[^}]+\}", "11111111-1111-1111-1111-111111111111");
+                await Denied(null, HttpStatusCode.Unauthorized);
+                await Denied(expired, HttpStatusCode.Unauthorized);
+                foreach (var role in roles.Except(allowed))
+                    await Denied(tokens[role], HttpStatusCode.Forbidden);
+
+                async Task Denied(string? token, HttpStatusCode expected)
+                {
+                    using var request = new HttpRequestMessage(new HttpMethod(method), url);
+                    if (token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    using var response = await client.SendAsync(request);
+                    Assert.True(response.StatusCode == expected, $"{method} {path} expected {expected}, got {response.StatusCode}");
+                    Assert.True(response.Headers.CacheControl?.NoStore);
+                }
+            }
+        }
+        matrix.Sort(StringComparer.Ordinal);
+        Assert.Equal(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "controller-access.txt")), matrix);
+    }
+
+    private static string TestToken(string role, DateTime expiry)
+    {
+        var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key)), SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken(Issuer, Audience,
+            [new Claim("sub", Guid.NewGuid().ToString()), new Claim("role", role)],
+            expires: expiry, signingCredentials: credentials);
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    [Fact]
+    public async Task BrowserCookiesRequireExplicitSameOriginAndMatchingAccount()
+    {
+        using var app = CreateApp(new InMemoryAccountsAndSessionsStore());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        const string email = "browser@example.org";
+        const string password = "StrongPassword123!";
+        using var register = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            name = "Browser Test",
+            email,
+            phone = "01012345678",
+            password
+        });
+        register.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Add("X-PayLink-Web", "1");
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { identifier = email, password });
+        login.EnsureSuccessStatusCode();
+        var metadata = await login.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(metadata.TryGetProperty("accessToken", out _));
+        Assert.False(metadata.TryGetProperty("refreshToken", out _));
+        Assert.Equal("Cookie", metadata.GetProperty("tokenType").GetString());
+        var cookies = login.Headers.GetValues("Set-Cookie").ToList();
+        Assert.Equal(2, cookies.Count);
+        Assert.All(cookies, cookie =>
+        {
+            Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        });
+        const string endpoint = "/api/billers";
+        client.DefaultRequestHeaders.Add("X-PayLink-User", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(endpoint)).StatusCode);
+        client.DefaultRequestHeaders.Remove("X-PayLink-User");
+        client.DefaultRequestHeaders.Add("X-PayLink-User", metadata.GetProperty("userId").GetString());
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(endpoint)).StatusCode);
+        client.DefaultRequestHeaders.Remove("Sec-Fetch-Site");
+        using var catalog = await client.GetAsync(endpoint);
+        catalog.EnsureSuccessStatusCode();
+        Assert.True(catalog.Headers.CacheControl?.NoStore);
+        client.DefaultRequestHeaders.Remove("X-PayLink-Web");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(endpoint)).StatusCode);
+    }
 
     [Fact]
     public async Task LoginWithEmailOrPhoneIssuesShortLivedJwtAndRotatingRefreshToken()

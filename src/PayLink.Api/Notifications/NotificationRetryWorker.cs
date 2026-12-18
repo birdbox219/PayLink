@@ -16,13 +16,17 @@ public sealed class NotificationRetryWorker(
         }
 
         var interval = TimeSpan.FromSeconds(Math.Max(1, options.PollIntervalSeconds));
-        using var timer = new PeriodicTimer(interval);
-
-        await RunBatchAsync(stoppingToken);
-
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        // A full batch suggests additional eligible work. Keep claim transactions
+        // bounded, but avoid imposing the idle polling delay on a busy queue.
+        while (!stoppingToken.IsCancellationRequested)
         {
-            await RunBatchAsync(stoppingToken);
+            var batch = await RunBatchAsync(stoppingToken);
+            if (batch > 0 && batch == options.BatchSize)
+            {
+                continue;
+            }
+
+            await Task.Delay(interval, stoppingToken);
         }
     }
 

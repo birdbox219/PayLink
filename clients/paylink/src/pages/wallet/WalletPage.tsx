@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLiveAnnouncer } from "../../components/LiveAnnouncer";
 import { apiJson, apiVoid } from "../../lib/apiClient";
 import { useAccessibleForm } from "../../lib/formA11y";
-import { clearPendingKey, getOrCreatePendingKey } from "../../lib/idempotency";
+import { clearPendingKey, fundingScope, getOrCreatePendingKey } from "../../lib/idempotency";
 import { formatEgp, isValidEgpString } from "../../lib/money";
 import type {
   AuthSession,
@@ -35,6 +35,37 @@ export function WalletPage({ session }: { session: AuthSession }) {
 
   const [kyc, setKyc] = useState<MyKycResponse | null>(null);
   const [kycEvidence, setKycEvidence] = useState("");
+
+  const [daily, setDaily] = useState<string>();
+  const [email, setEmail] = useState<boolean>();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    const update = () => {
+      void apiJson<{daily: string}>("/api/accounts/me/limits")
+        .then(result => setDaily(result.daily)).catch(() => setDaily(undefined));
+    };
+    update();
+    void apiJson<{emailOptIn: boolean}>("/api/accounts/me/notification-preferences")
+      .then(result => setEmail(result.emailOptIn)).catch(() => setEmail(undefined));
+    window.addEventListener("focus", update);
+    return () => window.removeEventListener("focus", update);
+  }, []);
+
+  async function toggleEmail() {
+    setSaving(true);
+    try {
+      await apiVoid("/api/accounts/me/notification-preferences", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({emailOptIn: !email}),
+      });
+      setEmail(!email);
+      announcePolite("Receipt preferences saved.");
+    } catch {
+      setError("Could not save receipt preferences. Please retry.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const [devices, setDevices] = useState<DeliveryDestinationResponse[]>([]);
   const [deviceChannel, setDeviceChannel] = useState<"Sms" | "Push">("Push");
@@ -109,7 +140,7 @@ export function WalletPage({ session }: { session: AuthSession }) {
       return;
     }
 
-    const scope = `card-topup:${topUpAmount.trim()}:${cardToken.trim()}`;
+    const scope = await fundingScope("card-topup", topUpAmount.trim(), cardToken.trim());
     const key = getOrCreatePendingKey(scope);
     setBusy(true);
     try {
@@ -432,7 +463,7 @@ export function WalletPage({ session }: { session: AuthSession }) {
                 <h2 id="kyc-heading">KYC Verification &amp; Daily Limit</h2>
                 <p>
                   Current Tier: <strong>{kyc.kycTier}</strong> (
-                  {kyc.kycTier === "Verified" ? "30,000.00 EGP/day" : "5,000.00 EGP/day"})
+                  {daily ? formatEgp(daily) + "/day" : "Daily limit unavailable"})
                 </p>
                 {kyc.latestRequest && (
                   <div className="banner banner-info">
@@ -466,6 +497,8 @@ export function WalletPage({ session }: { session: AuthSession }) {
 
             <section className="card" aria-labelledby="devices-heading">
               <h2 id="devices-heading">Receipt Notification Devices</h2>
+              {email === undefined ? <p>Email preferences unavailable.</p> :
+                <label><input type="checkbox" checked={email} disabled={saving} onChange={() => void toggleEmail()} /> Send email receipts</label>}
               <p className="muted">Mandatory SMS receipts remain active even if push devices are added or removed.</p>
               <form className="form-stack" onSubmit={(e) => void handleAddDevice(e)}>
                 <div className="field">

@@ -30,32 +30,36 @@ async function performSingleFlightRefresh(): Promise<AuthSession | null> {
     return refreshInFlight;
   }
 
-  refreshInFlight = (async () => {
+  const original = loadSession();
+  if (!original) return null;
+  const rotate = async () => {
     const current = loadSession();
-    if (!current?.refreshToken) {
+    if (!current || current.userId !== original.userId) {
       return null;
     }
 
+    if (current.accessTokenExpiresAt !== original.accessTokenExpiresAt) return current;
     try {
       const response = await fetch("/api/auth/refresh", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken: current.refreshToken }),
+        headers: { "Content-Type": "application/json", "X-PayLink-Web": "1" },
+        body: JSON.stringify({ refreshToken: current.refreshToken ?? "" }),
       });
 
       if (!response.ok) {
-        clearSession();
+        if ([400, 401, 403].includes(response.status)) clearSession();
         return null;
       }
 
       const rotated = (await response.json()) as AuthTokenResponse;
+      if (rotated.userId !== original.userId || loadSession()?.userId !== original.userId) return null;
       return saveSession(rotated);
     } catch {
       return null;
-    } finally {
-      refreshInFlight = null;
     }
-  })();
+  };
+  const rotation = async () => navigator.locks ? await navigator.locks.request("paylink-session", rotate) : rotate();
+  refreshInFlight = rotation().finally(() => { refreshInFlight = null; });
 
   return refreshInFlight;
 }
@@ -70,6 +74,8 @@ function isAuthEndpoint(url: string): boolean {
  * attaches `Authorization: Bearer <accessToken>`, and deduplicates refresh calls.
  */
 export async function authenticatedRequest(url: string, init?: RequestInit): Promise<Response> {
+  if (!url.startsWith("/api/") || new URL(url, location.origin).origin !== location.origin)
+    throw new Error("Only same-origin API calls are supported.");
   let session = loadSession();
 
   if (session && !isAuthEndpoint(url) && isTokenExpiringSoon(session.accessTokenExpiresAt)) {
@@ -81,6 +87,8 @@ export async function authenticatedRequest(url: string, init?: RequestInit): Pro
 
   const buildHeaders = (activeSession: AuthSession | null): Headers => {
     const headers = new Headers(init?.headers);
+    headers.set("X-PayLink-Web", "1");
+    if (activeSession) headers.set("X-PayLink-User", activeSession.userId);
     if (activeSession?.accessToken && !headers.has("Authorization")) {
       headers.set("Authorization", `Bearer ${activeSession.accessToken}`);
     }
@@ -96,7 +104,8 @@ export async function authenticatedRequest(url: string, init?: RequestInit): Pro
     const latest = loadSession();
     let refreshed: AuthSession | null = null;
 
-    if (latest && latest.accessToken !== session.accessToken) {
+    if (latest && latest.userId !== session.userId) return response;
+    if (latest && (latest.accessToken !== session.accessToken || latest.accessTokenExpiresAt !== session.accessTokenExpiresAt)) {
       refreshed = latest;
     } else {
       refreshed = await performSingleFlightRefresh();
@@ -134,12 +143,14 @@ export async function apiVoid(url: string, init?: RequestInit): Promise<void> {
 export async function logoutSession(): Promise<void> {
   const session = loadSession();
   try {
-    if (session?.refreshToken) {
+    if (session) {
       await fetch("/api/auth/logout", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session.accessToken}`,
+          "X-PayLink-Web": "1",
+          "X-PayLink-User": session.userId,
+          ...(session.accessToken ? { Authorization: `Bearer ${session.accessToken}` } : {}),
         },
         body: JSON.stringify({ refreshToken: session.refreshToken }),
       });
@@ -150,4 +161,13 @@ export async function logoutSession(): Promise<void> {
     clearSession();
     onSessionExpiredRedirect("/index.html");
   }
+}
+
+export async function paymentPage(cursor?: string) {
+  const response = await authenticatedRequest("/api/payments" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+  if (!response.ok) throw await parseApiError(response);
+  return {
+    rows: await response.json() as import("./types").PaymentResponse[],
+    next: response.headers.get("X-Next-Cursor"),
+  };
 }

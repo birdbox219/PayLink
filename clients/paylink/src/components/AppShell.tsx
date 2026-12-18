@@ -32,7 +32,12 @@ export function AppShell({ currentPage, requiredRoles, children }: AppShellProps
   const innerRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLUListElement | null>(null);
 
-  useEffect(() => subscribeSession(setSession), []);
+  useEffect(() => {
+    const sync = () => setSession(loadSession());
+    window.addEventListener("pageshow", sync);
+    const unsubscribe = subscribeSession(sync);
+    return () => { unsubscribe(); window.removeEventListener("pageshow", sync); };
+  }, []);
 
   // Conditional popover polyfill per Modern Web Guidance
   useEffect(() => {
@@ -163,7 +168,7 @@ export function AppShell({ currentPage, requiredRoles, children }: AppShellProps
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="main-container">
+        <main key={session?.userId} id="main-content" tabIndex={-1} className="main-container">
           {!session && requiresAuth ? (
             <section className="card card-accent" aria-labelledby="auth-required-heading">
               <span className="eyebrow">Authentication Required</span>

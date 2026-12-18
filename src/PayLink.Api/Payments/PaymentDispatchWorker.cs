@@ -10,13 +10,14 @@ public sealed class PaymentWorkerOptions
 
     public bool EnableBackgroundWorker { get; set; } = true;
     public int PollIntervalSeconds { get; set; } = 2;
+    public int DispatchConcurrency { get; set; } = 3;
     public int BatchSize { get; set; } = 25;
     public int PendingCallbackTimeoutMinutes { get; set; } = 15;
 }
 
 public sealed class PaymentDispatchSignal
 {
-    private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
+    private readonly Channel<string> _queue = Channel.CreateBounded<string>(1);
 
     public void Enqueue(string paymentReference)
     {
@@ -83,23 +84,24 @@ public sealed class PaymentDispatchWorker(
         var dispatchStore = scope.ServiceProvider.GetRequiredService<PostgresPaymentDispatchStore>();
         var dispatchService = scope.ServiceProvider.GetRequiredService<PaymentDispatchService>();
 
-        var processed = new HashSet<string>(StringComparer.Ordinal);
-        while (signal.TryDequeue(out var signaledRef) && signaledRef is not null)
+        // The channel is a coalescing wake-up, not a durable queue. Read the oldest
+        // eligible holds first, including any that survived a process restart.
+        signal.TryDequeue(out _);
+        var batchSize = Math.Max(1, options.BatchSize);
+        var pending = await dispatchStore.ListPendingDispatchesAsync(batchSize, cancellationToken);
+        var parallel = new ParallelOptions
         {
-            if (processed.Add(signaledRef))
-            {
-                await dispatchService.DispatchAsync(signaledRef, cancellationToken);
-            }
-        }
-
-        var pendingRefs = await dispatchStore.ListPendingDispatchesAsync(options.BatchSize, cancellationToken);
-        foreach (var paymentRef in pendingRefs)
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = Math.Clamp(options.DispatchConcurrency, 1, 32)
+        };
+        await Parallel.ForEachAsync(pending, parallel, async (reference, ct) =>
         {
-            if (processed.Add(paymentRef))
-            {
-                await dispatchService.DispatchAsync(paymentRef, cancellationToken);
-            }
-        }
+            // Each payment needs its own DbContext and transaction.
+            await using var child = scopeFactory.CreateAsyncScope();
+            var service = child.ServiceProvider.GetRequiredService<PaymentDispatchService>();
+            await service.DispatchAsync(reference, ct);
+        });
+        if (pending.Count == batchSize) signal.Enqueue(pending[^1]);
 
         var now = clock.GetUtcNow();
         var dueChecks = await dispatchStore.ListDueStatusChecksAsync(now, options.BatchSize, cancellationToken);
