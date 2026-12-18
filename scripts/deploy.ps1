@@ -273,7 +273,7 @@ done
     Write-Host "Deployed $rev to $sshHost" -ForegroundColor Green
     Write-Host "    project   $project"
     Write-Host "    directory $newDir"
-    Write-Host "    tunnel    scripts/tunnel.ps1   (then open http://127.0.0.1:8080/health)"
+    Write-Host "    tunnel    scripts/tunnel.ps1   (then open http://127.0.0.1:3000/ and http://127.0.0.1:8080/swagger/index.html)"
     if ($oldDir -and -not $Prune) {
         Write-Host "    previous  $oldDir   (scripts/deploy.ps1 -Prune removes it)"
     }

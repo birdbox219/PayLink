@@ -4,24 +4,29 @@
 Opens, checks or closes the SSH tunnel from this workstation to the PayLink API.
 
 .DESCRIPTION
-Forwards a local port to the API's loopback port on the Docker host, so
-http://127.0.0.1:8080/health works in your browser while the containers stay
-remote. Settings come from .paylink.env at the repository root.
+Forwards local ports to both the web UI (default 3000) and API (default 8080)
+on the Docker host, so http://127.0.0.1:3000/ and http://127.0.0.1:8080/health
+work in your browser while the containers stay remote. Settings come from
+.paylink.env at the repository root.
 
 .PARAMETER Stop
 Closes the tunnel opened by this script.
 
 .PARAMETER Status
-Reports whether the tunnel is running and whether the API answers.
+Reports whether the tunnel is running and whether the API and Web UI answer.
 
 .PARAMETER LocalPort
-Local port to open. Defaults to PAYLINK_LOCAL_PORT in .paylink.env, else 8080.
+Local API port to open. Defaults to PAYLINK_LOCAL_PORT in .paylink.env, else 8080.
+
+.PARAMETER WebPort
+Local Web UI port to open. Defaults to PAYLINK_WEB_PORT in .paylink.env, else 3000.
 #>
 [CmdletBinding()]
 param(
     [switch]$Stop,
     [switch]$Status,
-    [int]$LocalPort = 0
+    [int]$LocalPort = 0,
+    [int]$WebPort = 0
 )
 
 Set-StrictMode -Version Latest
@@ -52,12 +57,15 @@ $sshHost = Get-Setting 'PAYLINK_SSH_HOST' ''
 $keyPath = Get-Setting 'PAYLINK_SSH_KEY' ''
 if (-not $LocalPort) { $LocalPort = [int](Get-Setting 'PAYLINK_LOCAL_PORT' '8080') }
 $remotePort = Get-Setting 'PAYLINK_REMOTE_PORT' '8080'
+if (-not $WebPort) { $WebPort = [int](Get-Setting 'PAYLINK_WEB_PORT' '3000') }
+$remoteWebPort = Get-Setting 'PAYLINK_REMOTE_WEB_PORT' '3000'
 
 if (-not $sshHost) { throw 'Set PAYLINK_SSH_HOST in .paylink.env.' }
 if ($keyPath -match '^~[\\/]') { $keyPath = Join-Path $HOME $keyPath.Substring(2) }
 
 $pidFile = Join-Path ([IO.Path]::GetTempPath()) "paylink-tunnel-$LocalPort.pid"
 $url = "http://127.0.0.1:$LocalPort/health"
+$webUrl = "http://127.0.0.1:$WebPort/"
 
 function Get-TunnelProcess {
     if (-not (Test-Path -LiteralPath $pidFile)) { return $null }
@@ -66,10 +74,10 @@ function Get-TunnelProcess {
     return Get-Process -Id ([int]$saved) -ErrorAction SilentlyContinue
 }
 
-function Test-Api {
+function Test-Endpoint([string]$TargetUrl) {
     try {
-        $response = Invoke-WebRequest -Uri $url -TimeoutSec 5 -UseBasicParsing
-        return "HTTP $($response.StatusCode) $($response.Content.Trim())"
+        $response = Invoke-WebRequest -Uri $TargetUrl -TimeoutSec 5 -UseBasicParsing
+        return "HTTP $($response.StatusCode)"
     }
     catch {
         return "no response ($($_.Exception.Message))"
@@ -80,7 +88,7 @@ if ($Stop) {
     $process = Get-TunnelProcess
     if ($process) {
         Stop-Process -Id $process.Id -Force
-        Write-Host "Closed tunnel on port $LocalPort." -ForegroundColor Green
+        Write-Host "Closed tunnel on ports $WebPort and $LocalPort." -ForegroundColor Green
     }
     else {
         Write-Host "No tunnel recorded for port $LocalPort."
@@ -93,7 +101,8 @@ if ($Status) {
     $process = Get-TunnelProcess
     if ($process) { Write-Host "Tunnel process $($process.Id) is running for $sshHost." }
     else { Write-Host "No tunnel recorded for port $LocalPort." }
-    Write-Host "    $url -> $(Test-Api)"
+    Write-Host "    Web UI  -> $webUrl ($(Test-Endpoint $webUrl))"
+    Write-Host "    API     -> $url ($(Test-Endpoint $url))"
     return
 }
 
@@ -101,7 +110,9 @@ if ($Status) {
 
 $existing = Get-TunnelProcess
 if ($existing) {
-    Write-Host "Tunnel already running (process $($existing.Id)): $(Test-Api)"
+    Write-Host "Tunnel already running (process $($existing.Id)):"
+    Write-Host "    Web UI  -> $webUrl ($(Test-Endpoint $webUrl))"
+    Write-Host "    API     -> $url ($(Test-Endpoint $url))"
     return
 }
 
@@ -110,7 +121,8 @@ $sshArgs = @(
     '-o', 'BatchMode=yes',
     '-o', 'ExitOnForwardFailure=yes',
     '-o', 'ServerAliveInterval=30',
-    '-L', "${LocalPort}:127.0.0.1:${remotePort}"
+    '-L', "${LocalPort}:127.0.0.1:${remotePort}",
+    '-L', "${WebPort}:127.0.0.1:${remoteWebPort}"
 )
 if ($keyPath) { $sshArgs += @('-i', $keyPath) }
 $sshArgs += $sshHost
@@ -123,8 +135,11 @@ for ($attempt = 0; $attempt -lt 10; $attempt++) {
     if ($process.HasExited) { break }
     try {
         $response = Invoke-WebRequest -Uri $url -TimeoutSec 3 -UseBasicParsing
-        Write-Host "Tunnel open: $url returned HTTP $($response.StatusCode)." -ForegroundColor Green
-        Write-Host "    Stop with: scripts/tunnel.ps1 -Stop"
+        Write-Host "Tunnel open ($($response.StatusCode)):" -ForegroundColor Green
+        Write-Host "    Web UI   $webUrl"
+        Write-Host "    Swagger  http://127.0.0.1:$LocalPort/swagger/index.html"
+        Write-Host "    Health   $url"
+        Write-Host "    Stop     scripts/tunnel.ps1 -Stop"
         return
     }
     catch { }
