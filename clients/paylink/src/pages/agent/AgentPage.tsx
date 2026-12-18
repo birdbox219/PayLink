@@ -1,3 +1,4 @@
+import { FloatAdjustments } from "./FloatAdjustments";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BillInquiryFlow } from "../../components/BillInquiryFlow";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -254,6 +255,8 @@ export function AgentPage({ session }: { session: AuthSession }) {
           onPaymentSettled={() => void loadAgentState()}
         />
       )}
+
+      <FloatAdjustments />
 
       <section className="card" aria-labelledby="agent-sales-h">
         <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>

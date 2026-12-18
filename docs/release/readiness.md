@@ -79,3 +79,15 @@ Probe liveness and readiness separately. Use Admin → Finance → Check operati
 - [ ] Rehearse TLS, rollback, restoration with the settlement gap and authenticated smoke on staging. Record times and owners.
 - [ ] Record the [six human sessions](acceptance.md) and retest affected scripts after fixes. Obtain dated product, engineering, finance, security and operations decisions.
 - [ ] Only after authorization, tag and publish the approved revision, verify the deployed digest and repeat smoke. Record incident and rollback contacts.
+
+### Local recovery rehearsal
+
+Build the Release solution before running `bash tests/operations/faults.sh`. It creates its own temporary PostgreSQL and RabbitMQ containers and binds only local ports 18190, 18191, 18193, 55615 and 55616. Run it on a host without other load tests. It commits 101 holds before stopping the API, restarts the database, resumes dispatch, delays ElectroCo for twelve seconds and sends duplicate TopUpNet callbacks. The SMS mock returns a provider failure while registered push destinations stay active. The script restarts the broker and checks the resulting ledger before removing only its temporary resources. The SMS retry schedule remains unchanged.
+
+The first local drill recorded all 100 healthy peer completions 15 seconds after the database was ready. The timed-out payment stayed held. The snapshot showed 100 captures, 101 holds, 100 delivered push notifications and 100 SMS retries. No journal imbalance or unmatched hold was found. This checks the first retry. The separate notification integration tests exercise exhaustion. The exercise did not race a live process crash between provider success and the first local success record.
+
+### TLS smoke
+
+For a restricted checkout, allow the container users to read the two nonsecret mount files `infra/postgres/01-api-role.sql` and `infra/staging/Caddyfile`. Keep both environment files private. The staging overlay keeps service-to-service requests on the internal Compose network when the host supplies a forward proxy. Verify that the only published port is the gateway's loopback HTTPS port.
+
+Run the same browser journeys on an unused staging fixture with WEB_TLS=1. Trust the test CA only in an isolated browser profile. Set NODE_EXTRA_CA_CERTS to that certificate for the Playwright request helper. Use the staging project when provisioning accounts and supply FIXTURE_PASSWORD privately. The TLS browser test also checks the Secure attribute on both session cookies. Never disable certificate validation.

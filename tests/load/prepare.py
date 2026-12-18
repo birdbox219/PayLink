@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 base = 'http://127.0.0.1:' + str(int(os.getenv('API_PORT', '8080'))) + '/api/'
-count = int(sys.argv[1])
+
 prefix = int(os.environ.get('PHONE_OFFSET', '1000000'))
 password = secrets.token_urlsafe(24) + 'Aa!7'
 
@@ -47,6 +47,7 @@ def quote(index):
 
 
 if __name__ == '__main__':
+    count = int(sys.argv[1])
     os.umask(0o077)
     with ThreadPoolExecutor(8) as pool:
         # At most four payments per wallet, interleaved across the run.

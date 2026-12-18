@@ -4,7 +4,8 @@ import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
-base = 'http://127.0.0.1:' + str(int(os.getenv('WEB_PORT', '3000'))) + '/'
+base = ('https://localhost:8443/' if os.getenv('WEB_TLS') == '1' else
+        'http://127.0.0.1:' + str(int(os.getenv('WEB_PORT', '3000'))) + '/')
 password = os.environ['FIXTURE_PASSWORD']
 axe = Path('clients/paylink/node_modules/axe-core/axe.min.js')
 errors = []
@@ -52,6 +53,16 @@ def login(browser, role, register=False):
                     'reg-phone':'01123456789','reg-password':password})
         submit(page, 'reg-name')
         page.get_by_text('Account created', exact=False).first.wait_for()
+        tab(page, 'Password Recovery')
+        messages = []
+        for address in ['client@example.org', 'unregistered@example.org']:
+            page.fill('#reset-address', address)
+            with page.expect_response('**/auth/password-reset/requests') as result:
+                submit(page, 'reset-address')
+            assert result.value.status == 202
+            messages.append(result.value.json()['message'])
+            page.get_by_text(messages[-1], exact=False).first.wait_for()
+        assert messages[0] == messages[1]
         tab(page, 'Sign In')
     fill(page, {'login-identifier':role + '@example.org','login-password':password})
     submit(page, 'login-identifier')
@@ -59,6 +70,8 @@ def login(browser, role, register=False):
     cookies = {item['name']:item for item in page.context.cookies()}
     for name in ['paylink_access','paylink_refresh']:
         assert cookies[name]['httpOnly'] and cookies[name]['sameSite'] == 'Strict'
+        if base.startswith("https:"):
+            assert cookies[name]["secure"]
         assert not page.evaluate('secret=>JSON.stringify(localStorage).includes(secret)', cookies[name]['value'])
     return page
 
@@ -162,6 +175,23 @@ def run(browser):
     expect(customer.get_by_role('checkbox', name='Send email receipts')).to_be_checked()
     check_page(customer, 'Wallet')
     fund(customer, '700.00')
+    fill(customer, {'topup-amount':'99.00', 'card-token':'tok_decline'})
+    with customer.expect_response('**/wallets/topup/card') as declined:
+        submit(customer, 'topup-amount')
+    assert declined.value.status == 422
+    customer.reload()
+    customer.get_by_text('700.00 EGP', exact=False).first.wait_for()
+    for code, account, amount, fee in [('topupnet','01012345678','67.00','1.01'),
+                                       ('topupnet','01012345678','105.00','1.58'),
+                                       ('netco','NET123','200.00','2.00'),
+                                       ('netco','NET123','200.01','4.00')]:
+        customer.goto(base + 'pay.html')
+        customer.select_option('#biller-Direct', code)
+        customer.wait_for_selector('#principal-Direct')
+        customer.locator('form input:visible').first.fill(account)
+        customer.fill('#principal-Direct', amount)
+        submit(customer, 'biller-Direct')
+        expect(customer.locator('dt').filter(has_text='Service Fee').locator('xpath=following-sibling::dd[1]')).to_have_text(fee + ' EGP')
     direct = sale(customer)
     customer.goto(base + 'wallet.html')
     customer.get_by_text('347.50 EGP', exact=False).first.wait_for()
@@ -199,6 +229,9 @@ def run(browser):
     with agent.expect_response('**/cash-return') as returned:
         agent.get_by_text('Confirm Cash Returned').click()
     assert returned.value.ok
+    agent.get_by_text('Review adjustments').click()
+    agent.get_by_text('Refund credited · 127.50 EGP', exact=True).wait_for()
+    agent.get_by_text('Commission reversed from float · -1.00 EGP', exact=True).wait_for()
     admin_checks(admin)
     auditor = login(browser, 'Auditor')
     expect(auditor.get_by_role('tab')).to_have_count(1)
