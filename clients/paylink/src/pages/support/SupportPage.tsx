@@ -439,7 +439,16 @@ export function SupportPage({ session }: { session: AuthSession }) {
                 type="text"
                 required
                 value={lookupUserId}
-                onChange={(e) => setLookupUserId(e.target.value)}
+                disabled={busy}
+                onChange={(e) => {
+                  setLookupUserId(e.target.value);
+                  setRestrictions(null);
+                  setBlockReason("");
+                  setBlockExpiry("");
+                  setUnblockReason("");
+                  setError("");
+                  setNotice("");
+                }}
                 placeholder="00000000-0000-0000-0000-000000000000"
               />
             </div>

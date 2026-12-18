@@ -1,4 +1,5 @@
 """Run only against the disposable local stack. Never record credential-bearing traces."""
+import json
 import os
 import re
 from pathlib import Path
@@ -151,8 +152,29 @@ def admin_checks(page):
     assert stale.value.status == 412
     other.close()
     tab(page, 'Finance')
-    page.get_by_text('Load daily totals').click()
+    with page.expect_response('**/reports/daily?*') as daily:
+        page.get_by_text('Load daily totals').click()
     page.get_by_text('Totals for', exact=False).wait_for()
+    totals = {r['billerCode']: r for r in daily.value.json()['billers']}
+    for code, principal, commission in [('electroco', 350, 0), ('aquaco', 125, 1)]:
+        row = totals[code]
+        assert row['completedCount'] == row['refundCount'] == 1
+        assert row['completedPrincipal'] == principal and row['refunds'] == principal + 2.50
+        assert row['commissions'] == row['reversedCommissions'] == commission
+        assert row['grossFees'] == row['reversedFees'] == 2.50
+        assert row['netFeeIncome'] == row['pendingTotal'] == 0
+
+    manifest = dict(fileId='TEST-REJECT', schemaVersion='1', businessDate='2032-01-05',
+                    coveredFrom='2032-01-04T16:00:00Z', coveredUntil='2032-01-05T16:00:00Z',
+                    isComplete=True, rowCount=0, principalControlTotal=0,
+                    sha256Digest='0' * 64, csvContent='paymentRef,externalRef,principal,currency,outcome')
+    page.locator('[name=file]').set_input_files(dict(name='invalid.json', mimeType='application/json',
+                                                     buffer=json.dumps(manifest).encode()))
+    page.locator('[name=signature]').fill('0' * 64)
+    with page.expect_response('**/reconciliation/netco') as rejected:
+        page.get_by_text('Import settlement').click()
+    assert rejected.value.status == 401
+    page.get_by_text('Invalid settlement source authentication.', exact=False).first.wait_for()
     page.get_by_text('Check operations').click()
     page.get_by_text('overdue Batches', exact=False).wait_for()
     check_page(page, 'Finance')
@@ -160,6 +182,54 @@ def admin_checks(page):
     with page.expect_response('**/ledger-integrity?*') as report:
         submit(page, 'cairo-date')
     assert report.value.json()['isClean']
+
+
+def device_checks(customer):
+    customer.fill('#dev-address', 'synthetic-push-device-01')
+    with customer.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith('/devices')) as added:
+        submit(customer, 'dev-address')
+    assert added.value.ok and added.value.json()['channel'] == 'Push'
+    device = customer.locator('li').filter(has_text='Push')
+    with customer.expect_response(lambda r: r.request.method == 'DELETE' and '/devices/' in r.url) as removed:
+        device.get_by_role('button', name='Remove').click()
+    assert removed.value.ok
+    expect(device).to_have_count(0)
+
+
+def account_checks(customer, support):
+    customer.goto(base + 'wallet.html')
+    user_id = customer.evaluate("JSON.parse(localStorage['paylink.session.v2']).userId")
+    tab(support, 'KYC Queue')
+    for action, expected in [('Decline', 'Basic'), ('Approve', 'Verified')]:
+        customer.fill('#kyc-evidence', 'SYNTHETIC-' + action)
+        with customer.expect_response('**/kyc/upgrade') as requested:
+            submit(customer, 'kyc-evidence')
+        assert requested.value.ok
+        support.reload()
+        tab(support, 'KYC Queue')
+        row = support.locator('tbody tr').filter(has_text='Test Client')
+        row.locator('input').fill('Synthetic review')
+        with support.expect_response('**/decision') as reviewed:
+            row.get_by_role('button', name=action).click()
+        assert reviewed.value.ok and reviewed.value.json()['resultingKycTier'] == expected
+        customer.reload()
+        customer.get_by_text(expected, exact=True).first.wait_for()
+    tab(support, 'Account Blocks')
+    support.fill('#restriction-user-id', user_id)
+    submit(support, 'restriction-user-id')
+    support.fill('#block-reason', 'First draft')
+    support.fill('#restriction-user-id', '')
+    expect(support.locator('#block-reason')).to_have_count(0)
+    support.fill('#restriction-user-id', user_id)
+    submit(support, 'restriction-user-id')
+    expect(support.locator('#block-reason')).to_have_value('')
+    for action, label in [('block', 'Block Account'), ('unblock', 'Unblock Account')]:
+        support.fill('#' + action + '-reason', 'Synthetic review')
+        support.get_by_role('button', name=label, exact=True).click()
+        with support.expect_response('**/' + action) as response:
+            support.locator("dialog[open]").get_by_role("button", name="Apply Manual Block" if action == "block" else "Revoke Manual Blocks").click()
+        assert response.value.ok
+    assert response.value.json()['revokedManualBlocks'] == 1
 
 
 def run(browser):
@@ -174,6 +244,7 @@ def run(browser):
     assert refreshed.value.ok
     expect(customer.get_by_role('checkbox', name='Send email receipts')).to_be_checked()
     check_page(customer, 'Wallet')
+    device_checks(customer)
     fund(customer, '700.00')
     fill(customer, {'topup-amount':'99.00', 'card-token':'tok_decline'})
     with customer.expect_response('**/wallets/topup/card') as declined:
@@ -226,10 +297,19 @@ def run(browser):
     tab(support, 'Refund Queue')
     for reference in [direct, assisted]:
         support.locator('tr').filter(has_text=reference).get_by_text('Approve').click()
+        if reference == assisted:
+            support.select_option('#refund-funding-basis', 'PayLinkRedress')
         support.fill('#refund-evidence', 'Synthetic confirmed reversal')
         with support.expect_response('**/approve') as decision:
             support.locator('dialog[open] .btn-primary').click()
         assert decision.value.ok
+        refund = decision.value.json()['refundReference']
+        assert refund and refund != reference
+        if reference == direct:
+            customer.goto(base + 'pay.html')
+            customer.locator('tbody tr').filter(has_text=direct).get_by_role('button').click()
+            customer.get_by_text(refund, exact=True).wait_for()
+    account_checks(customer, support)
     agent.reload()
     agent.get_by_text('Inspect / Cash Return').first.click()
     agent.get_by_label('Cash return reference').fill('TEST-CASH-001')

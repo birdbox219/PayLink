@@ -103,3 +103,16 @@ Use only authenticated provider evidence for the original reference. If the sign
 CI waits for the .NET and browser client jobs and the Compose regression suite. It uses the local image IDs for the tested revision. On Linux, install the Chromium dependencies, `libnss3-tools` and Playwright as above. With the freshly tested Compose images and TopUpNet profile on the same Docker host, pull `caddy:2.10-alpine` and run `bash tests/operations/staging.sh`. Supply the source Compose project name as the first argument if different from `paylink`. Do not use a shared Docker host. The script creates new keys, volumes and a temporary browser trust store. Only the local HTTPS gateway is published. It removes its own temporary project on exit.
 
 The run log records pinned image IDs, health probes, browser results, ledger counts and recovery time. The script replaces the web image with a deliberately failing container, requires the HTTPS smoke to fail, restores the verified image and compares ledger checks. Locally, the full TLS journey passed, the two sales remained completed and the web rollback took two seconds. This exercises a web-only failure with an unchanged schema. The operations lead must coordinate any database repair with finance before resuming dispatch. A shared release still requires an approved target and release decision.
+
+### Incident checks
+
+The local staging regression stops RabbitMQ and requires both health probes to stay green while the Admin operations response reports an unavailable broker and unknown queue depths. It then starts RabbitMQ, stops PostgreSQL, requires readiness to return HTTP 503 and liveness to return HTTP 200, restarts PostgreSQL and compares the ledger again. The 18 December run passed. See [service log checks](security.md#local-canary-retest).
+
+The loopback [test receiver](../../tests/operations/alerts.py) received the broker outage and a terminal delivery failure. It separately verified routing for overdue deliveries, exhausted delivery status and overdue batches from synthetic status fixtures. Together these checks took 0.64 seconds. This confirms local routing only. Verify detection latency, alert ownership and acknowledgement in the target monitoring service before release.
+
+| Signal | Response |
+|---|---|
+| Broker unavailable, late outbox or dead letters | Operations checks connectivity, durable subscriptions and consumer errors. Preserve the outbox and deduplication IDs. Only replay after resolving the cause. |
+| Receipt delay or failure | Support checks the destination and per-channel attempts. Never issue another payment to compensate for an undelivered receipt. |
+| Overdue settlement | Finance obtains authenticated results for the affected batch. Keep unknown funds held. |
+| Database not ready | Operations removes the instance from traffic, checks the restricted connection and migrations, then verifies journal and pending-work counts before routing traffic. |

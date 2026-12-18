@@ -55,6 +55,7 @@ export COMPOSE_FILE="compose.yaml:compose.staging.yaml:$scratch/pins.yaml"
 mkdir -p "$scratch/browser/.pki/nssdb"
 certutil -N -d "sql:$scratch/browser/.pki/nssdb" --empty-password
 certutil -A -d "sql:$scratch/browser/.pki/nssdb" -n PayLinkTest -t C,, -i "$ca"
+export FIXTURE_PASSWORD="Aa7!$(openssl rand -hex 24)"
 HOME="$scratch/browser" bash tests/e2e/compose.sh
 ledger() {
   "${stage[@]}" exec -T postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d paylink <tests/operations/check.sql
@@ -73,3 +74,17 @@ ready
 ledger > "$scratch/after"
 diff -u "$scratch/before" "$scratch/after"
 echo "Restored the verified web image and reconciled the ledger in $((SECONDS - start)) seconds."
+# A broker outage must remain distinguishable from a database outage.
+"${stage[@]}" stop rabbitmq
+ready
+python3 tests/operations/alerts.py "$ca"
+"${stage[@]}" start rabbitmq
+# A database outage must remove the instance from traffic without triggering a restart loop.
+"${stage[@]}" stop postgres
+probe health/live | grep -Fx Healthy
+[[ $(curl --noproxy '*' --max-time 15 -sS --cacert "$ca" -o /dev/null -w '%{http_code}' https://localhost:8443/health/ready) == 503 ]]
+"${stage[@]}" start postgres
+ready
+ledger > "$scratch/recovered"
+diff -u "$scratch/before" "$scratch/recovered"
+"${stage[@]}" logs --no-color 2>&1 | python3 tests/operations/check-logs.py "$scratch/.env.staging"

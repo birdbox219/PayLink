@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run on the fresh CI Compose project only. Reusing an existing DB fails provisioning.
 set -euo pipefail
-export FIXTURE_PASSWORD="Aa7!$(openssl rand -hex 24)"
+export FIXTURE_PASSWORD="${FIXTURE_PASSWORD:-Aa7!$(openssl rand -hex 24)}"
 n=0
 for role in Admin Auditor Support; do
   n=$((n+1))

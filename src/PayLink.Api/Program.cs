@@ -212,7 +212,8 @@ foreach (var (adapter, port) in new[] { ("ElectroCo", 5001), ("AquaCo", 5002), (
     {
         client.BaseAddress = new Uri(builder.Configuration[$"Billers:{adapter}:BaseUrl"] ?? $"http://localhost:{port}/");
         client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("Billers:LiveTimeoutSeconds", 10));
-    });
+    }).RemoveAllLoggers()
+      .AddHttpMessageHandler(services => new BillerDiagnostics(adapter, services.GetRequiredService<ILogger<BillerDiagnostics>>()));
 }
 builder.Services.AddSingleton<IBillerAdapterFactory>(services =>
 {
@@ -279,6 +280,13 @@ if (args.Contains("--migrate", StringComparer.Ordinal))
     return;
 }
 
+// Financial data and authorization failures must not remain in browser or proxy caches.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+        context.Response.Headers.CacheControl = "no-store";
+    await next(context);
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

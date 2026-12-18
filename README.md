@@ -2,7 +2,7 @@
 
 PayLink provides a React and TypeScript browser client, an ASP.NET Core 10 API, PostgreSQL 17, RabbitMQ and simulated billers. The web client forwards API calls on the same origin.
 
-[Role guides and human acceptance](docs/release/acceptance.md) · [Verification index](docs/release/traceability.md) · [Readiness and operations](docs/release/readiness.md) · [Staff provisioning and settlement](docs/backend-operations.md)
+[Role guides and human acceptance](docs/release/acceptance.md) · [API guide](docs/release/api.md) · [Verification index](docs/release/traceability.md) · [Readiness and operations](docs/release/readiness.md) · [Staff provisioning and settlement](docs/backend-operations.md)
 
 ## Quick start
 

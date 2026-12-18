@@ -1,0 +1,38 @@
+@startuml
+title Settlement evidence and receipt delivery
+hide footbox
+participant "TopUpNet" as TU
+actor "Finance via Admin" as Finance
+participant "API and batch worker" as API
+participant "Payment processing" as Payment
+database "PostgreSQL" as DB
+participant "Outbox relay" as Relay
+queue "RabbitMQ" as MQ
+participant "Receipt consumer" as Receipt
+alt Signed provider callback
+  TU -> API : Timestamp, signature and outcome
+  API -> API : Verify source, freshness and payload
+  API -> Payment : Authenticated evidence
+else NetCo batch
+  API -> DB : Freeze eligible payments at Cairo cutoff
+  Finance -> API : Export batch for business date
+  API --> Finance : CSV with payment references
+  Finance -> API : Result manifest, CSV and source signature
+  API -> API : Verify signature, digest, totals and batch membership
+  API -> DB : Persist settlement work for processing
+  API -> Payment : Reconcile verified rows through settlement processing
+end
+Payment -> DB : Lock payment and compare finality and correlation
+alt New definitive outcome
+  Payment -> DB : Commit capture or release, transition, audit and outbox together
+  Relay -> DB : Read unpublished events
+  Relay -> MQ : Publish event and await confirmation
+  Relay -> DB : Mark publication
+  MQ -> Receipt : Deliver event, possibly more than once
+  Receipt -> DB : Deduplicate and record delivery per channel
+else Duplicate or conflicting evidence
+  Payment -> DB : Preserve terminal outcome and flag conflicts for review
+else No definitive evidence
+  Payment -> DB : Keep funds held pending reconciliation
+end
+@enduml

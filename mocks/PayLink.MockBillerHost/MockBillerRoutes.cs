@@ -4,6 +4,8 @@ public static class MockBillerRoutes
 {
     public static void Configure(WebApplicationBuilder builder)
     {
+        // Hosting request-start and finish messages include the raw meter in the URL.
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         if (string.Equals(builder.Configuration["BILLER_MODE"], "TopUpNet", StringComparison.OrdinalIgnoreCase))
         {
             builder.Services.AddHttpClient("TopUpNetCallback");
