@@ -14,7 +14,7 @@ export function cairoToday() {
 function Figures({data, daily = false}: {data: Metrics; daily?: boolean}) {
   return <dl className="finance-data">
     {Object.entries(data).map(([name, value]) => <div key={name}>
-      <dt>{name.replace(/[A-Z]/g, " $&")}</dt>
+      <dt>{name.replace(/[A-Z]/g, " $&").replace(/^[a-z]/, (c) => c.toUpperCase())}</dt>
       <dd>{daily && typeof value === "number" && !name.endsWith("Count")
         ? formatEgp(value) : String(value ?? "Unavailable")}</dd>
     </div>)}
@@ -56,6 +56,7 @@ export function Finance() {
     {error && <p className="banner" role="alert">{error}</p>}
     <div className="card form-stack">
       <h2>Daily close</h2>
+      <p className="muted">View bill totals, fees earned, commissions, and download NetCo batch files by Cairo date.</p>
       <label className="field">Cairo business date<input type="date" value={date} disabled={busy}
         onChange={event => { setDate(event.target.value); setReport(undefined); }} /></label>
       <button className="btn btn-primary" disabled={!date || busy} onClick={() => perform(async () => {
@@ -73,6 +74,7 @@ export function Finance() {
     </div>
     <div className="card form-stack">
       <h2>Settlement results</h2>
+      <p className="muted">Upload a signed biller settlement manifest (JSON) and its 64-character hex HMAC signature.</p>
       <form className="form-stack" onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -107,7 +109,8 @@ export function Finance() {
       {run && <Figures data={run} />}
     </div>
     <div className="card">
-      <h2>Delivery and batch health</h2>
+      <h2>Delivery and system health</h2>
+      <p className="muted">Inspect RabbitMQ queue depth, pending outbox/notification retries, and overdue settlement batches.</p>
       <button className="btn btn-secondary" disabled={busy} onClick={() => perform(async () => {
         setStatus(undefined);
         setStatus(await apiJson<Status>("/api/admin/operations"));

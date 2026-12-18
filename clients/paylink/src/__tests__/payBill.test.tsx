@@ -147,8 +147,8 @@ describe("BillInquiryFlow (Customer)", () => {
 
     const phoneInput = await screen.findByLabelText(/phone number/i);
     await user.type(phoneInput, "01012345678");
-    await user.type(screen.getByLabelText(/Declared Principal/i), "100.00");
-    await user.click(screen.getByRole("button", { name: "Inquire & Get Quote" }));
+    await user.type(screen.getByLabelText(/Payment Amount/i), "100.00");
+    await user.click(screen.getByRole("button", { name: "Check Bill & Fee" }));
 
     expect(await screen.findByText("Q-TOP-1")).toBeInTheDocument();
     expect(screen.getAllByText("101.50 EGP").length).toBeGreaterThanOrEqual(1);
@@ -164,7 +164,7 @@ describe("BillInquiryFlow (Customer)", () => {
     await user.click(screen.getByRole("button", { name: "Refresh Status" }));
     expect(await screen.findByText("Paid")).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/Dispute \/ Refund Reason/i), "Recharge failed to arrive");
+    await user.type(screen.getByLabelText(/Refund Reason/i), "Recharge failed to arrive");
     await user.click(screen.getByRole("button", { name: "Request Refund" }));
     expect(await screen.findByText("DSP-1")).toBeInTheDocument();
   });

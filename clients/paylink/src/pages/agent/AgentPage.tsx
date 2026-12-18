@@ -116,11 +116,11 @@ export function AgentPage({ session }: { session: AuthSession }) {
   return (
     <div>
       <header className="page-hero">
-        <span className="eyebrow">Retail Shop Agent Console</span>
-        <h1>Agent Float &amp; Walk-In Operations</h1>
+        <span className="eyebrow">Agent Terminal</span>
+        <h1>Agent Float &amp; Customer Services</h1>
         <p className="muted">
-          Choose explicitly between <strong>Customer Cash-In</strong> (wallet funding, zero commission) and{" "}
-          <strong>Walk-In Bill Sale</strong> (paid from your float, earns commission upon biller completion).
+          Use <strong>Customer Cash-In</strong> to add money to a customer&apos;s wallet (no commission), or{" "}
+          <strong>Walk-In Buyer</strong> to pay a bill from your float and earn commission.
         </p>
       </header>
 
@@ -150,12 +150,12 @@ export function AgentPage({ session }: { session: AuthSession }) {
               </p>
             </div>
             <div className="balance-card held">
-              <div className="balance-label">Held Float (Processing — Funds Held)</div>
+              <div className="balance-label">Pending (Held) Float</div>
               <div className="balance-value" data-testid="agent-held-float">
                 {formatEgp(floatWallet.heldBalance, floatWallet.currency)}
               </div>
               <p className="muted" style={{ marginBottom: 0 }}>
-                Reserved for in-flight retail bill sales awaiting confirmation.
+                Temporarily reserved while a walk-in bill payment awaits biller confirmation.
               </p>
             </div>
           </section>
@@ -170,7 +170,7 @@ export function AgentPage({ session }: { session: AuthSession }) {
           className="tab-btn"
           onClick={() => setMode("cash-in")}
         >
-          1. Agent Cash-In (Fund Customer Wallet)
+          Customer Cash-In (Add to Wallet)
         </button>
         <button
           type="button"
@@ -179,14 +179,14 @@ export function AgentPage({ session }: { session: AuthSession }) {
           className="tab-btn"
           onClick={() => setMode("bill-sale")}
         >
-          2. Agent Bill-Sale (Walk-In Buyer)
+          Pay Bill for Walk-In Buyer
         </button>
       </div>
 
       {mode === "cash-in" && (
         <section className="card" aria-labelledby="cash-in-heading">
-          <span className="eyebrow">Wallet Funding · Zero Commission</span>
-          <h2 id="cash-in-heading">Agent Cash-In to Customer Wallet</h2>
+          <span className="eyebrow">Wallet Deposit · Zero Commission</span>
+          <h2 id="cash-in-heading">Add Cash to a Customer Wallet</h2>
           <form ref={cashInFormRef} className="form-stack" onSubmit={openCashInConfirm}>
             <div className="field">
               <label htmlFor="cashin-phone">Customer Mobile Phone</label>
@@ -212,7 +212,7 @@ export function AgentPage({ session }: { session: AuthSession }) {
             <div className="field">
               <label htmlFor="cashin-amount">Cash-In Amount (EGP)</label>
               <span id="cashin-amt-hint" className="field-hint">
-                Positive EGP amount (max 2 decimals). Transfers atomically from your float.
+                Amount in EGP (max 2 decimals). Transferred immediately from your agent float with zero commission.
               </span>
               <input
                 id="cashin-amount"
@@ -233,7 +233,7 @@ export function AgentPage({ session }: { session: AuthSession }) {
 
             <div className="button-row">
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                Transfer Cash-In
+                Send Cash-In
               </button>
             </div>
           </form>
@@ -261,7 +261,7 @@ export function AgentPage({ session }: { session: AuthSession }) {
       <section className="card" aria-labelledby="agent-sales-h">
         <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
           <h2 id="agent-sales-h" style={{ margin: 0 }}>
-            Agent Bill-Sale History &amp; Commissions
+            Customer Sales &amp; Commissions
           </h2>
           <button type="button" className="btn" onClick={() => void loadAgentState()} disabled={loading}>
             Refresh

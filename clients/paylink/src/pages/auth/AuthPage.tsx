@@ -171,10 +171,10 @@ export function AuthPage({
   return (
     <div style={{ maxWidth: "42rem", marginInline: "auto" }}>
       <header className="page-hero">
-        <span className="eyebrow">Egyptian EGP Wallet &amp; Bill Payment Platform</span>
-        <h1>PayLink Account Access</h1>
+        <span className="eyebrow">Egyptian Bill Payments &amp; Digital Wallet</span>
+        <h1>Welcome to PayLink</h1>
         <p className="muted">
-          Sign in to manage your EGP wallet, pay bills with transparent held-vs-paid settlement, or access agent and staff operations.
+          Sign in to manage your wallet, pay electricity, water, mobile, and internet bills, or open your agent or staff dashboard.
         </p>
       </header>
 
@@ -407,8 +407,7 @@ export function AuthPage({
           {registered && (
             <div className="banner banner-info" style={{ marginTop: "1rem" }}>
               <div>
-                Wallet <span className="mono">{registered.wallet.walletId}</span> provisioned in{" "}
-                {registered.wallet.currency} ({registered.kycLevel} tier).
+                Your EGP wallet is ready ({registered.kycLevel} tier). You can now sign in and add money.
               </div>
               <button
                 type="button"
@@ -426,10 +425,10 @@ export function AuthPage({
       {tab === "recover" && (
         <div className="form-stack">
           <section className="card" aria-labelledby="recover-req-h">
-            <h2 id="recover-req-h">1. Request Password Reset Token</h2>
+            <h2 id="recover-req-h">1. Request a Reset Code</h2>
             <form ref={resetReqFormRef} className="form-stack" onSubmit={(e) => void handleResetRequest(e)}>
               <div className="field">
-                <label htmlFor="reset-address">Registered Email or Phone</label>
+                <label htmlFor="reset-address">Registered Email or Mobile Number</label>
                 <input
                   id="reset-address"
                   name="address"
@@ -442,17 +441,17 @@ export function AuthPage({
               </div>
               <div className="button-row">
                 <button type="submit" className="btn btn-secondary" disabled={busy}>
-                  {busy ? "Sending..." : "Request Reset"}
+                  {busy ? "Sending..." : "Send Reset Code"}
                 </button>
               </div>
             </form>
           </section>
 
           <section className="card" aria-labelledby="recover-confirm-h">
-            <h2 id="recover-confirm-h">2. Confirm Reset with Single-Use Token</h2>
+            <h2 id="recover-confirm-h">2. Enter Code &amp; New Password</h2>
             <form ref={resetConfirmFormRef} className="form-stack" onSubmit={(e) => void handleResetConfirm(e)}>
               <div className="field">
-                <label htmlFor="reset-token">Reset Token</label>
+                <label htmlFor="reset-token">Reset Code</label>
                 <input
                   id="reset-token"
                   name="token"
@@ -479,7 +478,7 @@ export function AuthPage({
               </div>
               <div className="button-row">
                 <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? "Updating..." : "Confirm New Password"}
+                  {busy ? "Updating..." : "Update Password"}
                 </button>
               </div>
             </form>

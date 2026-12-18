@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { formatTimestamp } from "../../lib/money";
 import "./support-screens.css";
 
 type Transition = {
@@ -125,8 +126,8 @@ export function SupportPaymentTimeline({ request }: {
     <section className="support-console" aria-labelledby="timeline-heading">
       <header>
         <div>
-          <small>PAYLINK SUPPORT OPERATIONS</small>
-          <h1 id="timeline-heading">Payment Timeline</h1>
+          <small>PAYMENT LOOKUP</small>
+          <h2 id="timeline-heading">Payment Timeline</h2>
         </div>
       </header>
 
@@ -147,7 +148,7 @@ export function SupportPaymentTimeline({ request }: {
 
       {error && <p role="alert">{error}</p>}
       {!loading && !error && !timeline && (
-        <p>Search by payment reference to inspect lifecycle transitions, ledger postings, receipts, and discrepancies.</p>
+        <p>Search by payment reference (PL-...) to view every status change, wallet movement, receipt delivery, and any mismatch.</p>
       )}
 
       {timeline && (
@@ -175,7 +176,7 @@ export function SupportPaymentTimeline({ request }: {
             </div>
           </div>
 
-          <h2>State Transitions</h2>
+          <h3>State Transitions</h3>
           {timeline.transitions.length === 0 ? <p>No recorded transitions.</p> : (
             <div className="table-wrapper" tabIndex={0} role="region" aria-label="Payment state transitions">
               <table>
@@ -195,7 +196,7 @@ export function SupportPaymentTimeline({ request }: {
                       <td data-label="To">{formatStateValue(t.to)}</td>
                       <td data-label="Evidence Ref">{t.evidenceReference}</td>
                       <td data-label="Reason">{t.reason}</td>
-                      <td data-label="UTC Time">{t.occurredAtUtc}</td>
+                      <td data-label="UTC Time">{formatTimestamp(t.occurredAtUtc)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -203,7 +204,7 @@ export function SupportPaymentTimeline({ request }: {
             </div>
           )}
 
-          <h2>Linked Ledger Postings</h2>
+          <h3>Linked Ledger Postings</h3>
           {timeline.linkedPostings.length === 0 ? <p>No linked postings.</p> : (
             <div className="table-wrapper" tabIndex={0} role="region" aria-label="Linked ledger postings">
               <table>
@@ -221,7 +222,7 @@ export function SupportPaymentTimeline({ request }: {
                       <td data-label="Journal Ref">{p.journalReference}</td>
                       <td data-label="Account Bucket">{p.bucket}</td>
                       <td data-label="Signed Amount">{p.signedAmount.toFixed(2)} {timeline.currency}</td>
-                      <td data-label="Posted UTC">{p.occurredAtUtc}</td>
+                      <td data-label="Posted UTC">{formatTimestamp(p.occurredAtUtc)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -229,7 +230,7 @@ export function SupportPaymentTimeline({ request }: {
             </div>
           )}
 
-          <h2>Receipt Deliveries</h2>
+          <h3>Receipt Deliveries</h3>
           {timeline.receipts.length === 0 ? <p>No receipt deliveries recorded yet.</p> : (
             <div className="table-wrapper" tabIndex={0} role="region" aria-label="Receipt deliveries">
               <table>
@@ -255,7 +256,7 @@ export function SupportPaymentTimeline({ request }: {
             </div>
           )}
 
-          <h2>Discrepancies</h2>
+          <h3>Discrepancies</h3>
           {timeline.openDiscrepancies.length === 0 ? <p>No discrepancies linked to this payment.</p> : (
             <div className="table-wrapper" tabIndex={0} role="region" aria-label="Linked discrepancies">
               <table>

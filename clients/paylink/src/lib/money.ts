@@ -41,3 +41,11 @@ export function formatEgp(amount: string | number, currency = "EGP"): string {
   const normalized = frac === undefined ? `${whole}.00` : `${whole}.${`${frac}00`.slice(0, 2)}`;
   return `${negative ? "-" : ""}${normalized} ${currency}`;
 }
+
+/** Format an ISO-8601 timestamp into readable UTC date/time (`YYYY-MM-DD HH:MM UTC`). */
+export function formatTimestamp(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  const formatted = new Date(ms).toISOString();
+  return `${formatted.slice(0, 10)} ${formatted.slice(11, 16)} UTC`;
+}

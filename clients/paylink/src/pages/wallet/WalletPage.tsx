@@ -3,7 +3,7 @@ import { useLiveAnnouncer } from "../../components/LiveAnnouncer";
 import { apiJson, apiVoid } from "../../lib/apiClient";
 import { useAccessibleForm } from "../../lib/formA11y";
 import { clearPendingKey, fundingScope, getOrCreatePendingKey } from "../../lib/idempotency";
-import { formatEgp, isValidEgpString } from "../../lib/money";
+import { formatEgp, formatTimestamp, isValidEgpString } from "../../lib/money";
 import type {
   AuthSession,
   DeliveryDestinationResponse,
@@ -16,6 +16,30 @@ import type {
 } from "../../lib/types";
 
 export function WalletPage({ session }: { session: AuthSession }) {
+  function friendlyActivity(type: string): string {
+    switch (type) {
+      case "Funding":
+      case "CardTopUp":
+        return "Wallet Deposit";
+      case "AgentCashIn":
+        return "Agent Cash-In";
+      case "Hold":
+      case "PaymentHold":
+        return "Payment Held";
+      case "Capture":
+        return "Bill Paid";
+      case "Release":
+        return "Hold Returned";
+      case "Refund":
+        return "Refund";
+      case "Commission":
+        return "Agent Commission";
+      case "AgentRecovery":
+        return "Commission Recovery";
+      default:
+        return type;
+    }
+  }
   const { announcePolite, announceAssertive } = useLiveAnnouncer();
   const topupFormRef = useRef<HTMLFormElement | null>(null);
   const kycFormRef = useRef<HTMLFormElement | null>(null);
@@ -160,7 +184,7 @@ export function WalletPage({ session }: { session: AuthSession }) {
       setTopUpReceipt(created);
       setLookupRef(created.reference);
       setTopUpAmount("");
-      const msg = `Card funding ${created.status}: ${formatEgp(created.amount, created.currency)} added (ref ${created.reference}).`;
+      const msg = `Deposit confirmed: ${formatEgp(created.amount, created.currency)} added (Ref ${created.reference}).`;
       setNotice(msg);
       announcePolite(msg);
       await loadAll();
@@ -257,10 +281,10 @@ export function WalletPage({ session }: { session: AuthSession }) {
   return (
     <div>
       <header className="page-hero">
-        <span className="eyebrow">EGP Ledger &amp; Funding</span>
-        <h1>Wallet &amp; Account Overview</h1>
+        <span className="eyebrow">{session.role === "Agent" ? "Agent Float" : "Digital Wallet"}</span>
+        <h1>My Wallet</h1>
         <p className="muted">
-          Balances are derived directly from append-only balanced ledger postings. Held funds remain reserved until a biller confirms or refuses.
+          View your spendable balance, add money by card, and track every transaction.
         </p>
       </header>
 
@@ -282,21 +306,23 @@ export function WalletPage({ session }: { session: AuthSession }) {
           {wallet && (
             <section className="balance-grid" aria-label="Wallet balances">
               <div className="balance-card available">
-                <div className="balance-label">Available Balance (Spendable)</div>
+                <div className="balance-label">Available Balance</div>
                 <div className="balance-value" data-testid="available-balance">
                   {formatEgp(wallet.availableBalance, wallet.currency)}
                 </div>
                 <p className="muted" style={{ marginBottom: 0 }}>
-                  Ready for immediate bill payments or float transfers.
+                  {session.role === "Agent"
+                    ? "Ready for customer cash-ins and walk-in bill sales."
+                    : "Ready to pay bills right now."}
                 </p>
               </div>
               <div className="balance-card held">
-                <div className="balance-label">Held Balance (Processing — Funds Held)</div>
+                <div className="balance-label">Pending (Held) Balance</div>
                 <div className="balance-value" data-testid="held-balance">
                   {formatEgp(wallet.heldBalance, wallet.currency)}
                 </div>
                 <p className="muted" style={{ marginBottom: 0 }}>
-                  Reserved for active or uncertain bill payments awaiting final biller outcome.
+                  Temporarily reserved while a biller confirms your payment.
                 </p>
               </div>
             </section>
@@ -304,12 +330,15 @@ export function WalletPage({ session }: { session: AuthSession }) {
 
           <div className="grid-2">
             <section className="card" aria-labelledby="card-topup-h">
-              <h2 id="card-topup-h">Simulated Card Funding</h2>
+              <h2 id="card-topup-h">Add Money to Wallet</h2>
+              <p className="muted">
+                Add EGP to your wallet using a simulated test card (no real bank card required).
+              </p>
               <form ref={topupFormRef} className="form-stack" onSubmit={(e) => void handleCardTopUp(e)}>
                 <div className="field">
                   <label htmlFor="topup-amount">Amount (EGP)</label>
                   <span id="topup-amt-hint" className="field-hint">
-                    Positive EGP amount with up to 2 decimal places (e.g. 250.00).
+                    Enter an amount in EGP (up to 2 decimal places).
                   </span>
                   <input
                     id="topup-amount"
@@ -318,6 +347,7 @@ export function WalletPage({ session }: { session: AuthSession }) {
                     inputMode="decimal"
                     pattern="^\d+(\.\d{1,2})?$"
                     required
+                    placeholder="e.g. 250.00"
                     aria-describedby="topup-amt-hint"
                     data-error="topup-amt-err"
                     value={topUpAmount}
@@ -329,9 +359,31 @@ export function WalletPage({ session }: { session: AuthSession }) {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="card-token">Simulated Card Token</label>
+                  <span className="field-hint">Quick test card presets:</span>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className={`btn ${cardToken === "tok_visa_ok" ? "btn-secondary" : ""}`}
+                      aria-pressed={cardToken === "tok_visa_ok"}
+                      onClick={() => setCardToken("tok_visa_ok")}
+                    >
+                      Use Approved Card
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${cardToken === "tok_decline" ? "btn-secondary" : ""}`}
+                      aria-pressed={cardToken === "tok_decline"}
+                      onClick={() => setCardToken("tok_decline")}
+                    >
+                      Use Declined Card
+                    </button>
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="card-token">Test Card Code (simulator)</label>
                   <span id="card-tok-hint" className="field-hint">
-                    Use any token to succeed, or include &quot;decline&quot; / &quot;unknown&quot; to test gateway outcomes.
+                    Leave as tok_visa_ok to add money, or switch to tok_decline to test a declined card.
                   </span>
                   <input
                     id="card-token"
@@ -347,24 +399,27 @@ export function WalletPage({ session }: { session: AuthSession }) {
 
                 <div className="button-row">
                   <button type="submit" className="btn btn-primary" disabled={busy}>
-                    {busy ? "Funding..." : "Fund Wallet via Card"}
+                    {busy ? "Adding money..." : "Add Money to Wallet"}
                   </button>
                 </div>
               </form>
 
               {topUpReceipt && (
                 <div className="banner banner-info" style={{ marginTop: "0.9rem" }}>
-                  Ref <span className="mono">{topUpReceipt.reference}</span> · {topUpReceipt.status} · New Available:{" "}
+                  Deposit {topUpReceipt.status} · Ref <span className="mono">{topUpReceipt.reference}</span> · New Available:{" "}
                   <span className="egp-amount">{formatEgp(topUpReceipt.availableBalance, topUpReceipt.currency)}</span>
                 </div>
               )}
             </section>
 
             <section className="card" aria-labelledby="topup-lookup-h">
-              <h2 id="topup-lookup-h">Check Top-Up Status</h2>
+              <h2 id="topup-lookup-h">Check a Past Deposit</h2>
+              <p className="muted">
+                Paste a deposit receipt number (TOP-... or CSH-...) to check its status.
+              </p>
               <form className="form-stack" onSubmit={(e) => void handleLookupTopUp(e)}>
                 <div className="field">
-                  <label htmlFor="lookup-ref">Top-Up Reference</label>
+                  <label htmlFor="lookup-ref">Deposit Reference</label>
                   <input
                     id="lookup-ref"
                     type="text"
@@ -399,7 +454,7 @@ export function WalletPage({ session }: { session: AuthSession }) {
           <section className="card" aria-labelledby="ledger-heading">
             <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
               <h2 id="ledger-heading" style={{ margin: 0 }}>
-                Ledger History
+                Transaction History
               </h2>
               <button type="button" className="btn" onClick={() => void loadAll()} disabled={loading}>
                 Refresh
@@ -407,25 +462,25 @@ export function WalletPage({ session }: { session: AuthSession }) {
             </div>
 
             {ledgerItems.length === 0 ? (
-              <p className="muted">No ledger postings recorded yet.</p>
+              <p className="muted">No transactions recorded yet.</p>
             ) : (
-              <div className="table-wrapper" tabIndex={0} role="region" aria-label="Wallet ledger history">
+              <div className="table-wrapper" tabIndex={0} role="region" aria-label="Wallet transaction history">
                 <table>
                   <thead>
                     <tr>
-                      <th scope="col">Timestamp (UTC)</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Bucket</th>
+                      <th scope="col">Date &amp; Time</th>
+                      <th scope="col">Activity</th>
+                      <th scope="col">Balance</th>
                       <th scope="col">Amount</th>
-                      <th scope="col">Reference</th>
+                      <th scope="col">Receipt Ref</th>
                     </tr>
                   </thead>
                   <tbody>
                     {ledgerItems.map((entry) => (
                       <tr key={entry.id}>
-                        <td data-label="Timestamp (UTC)">{entry.timestamp}</td>
-                        <td data-label="Type">{entry.type}</td>
-                        <td data-label="Bucket">
+                        <td data-label="Date & Time">{formatTimestamp(entry.timestamp)}</td>
+                        <td data-label="Activity">{friendlyActivity(entry.type)}</td>
+                        <td data-label="Balance">
                           <span className={`badge ${entry.bucket === "Held" ? "badge-held" : "badge-paid"}`}>
                             {entry.bucket}
                           </span>
@@ -433,7 +488,7 @@ export function WalletPage({ session }: { session: AuthSession }) {
                         <td data-label="Amount" className="egp-amount">
                           {formatEgp(entry.signedAmount, entry.currency)}
                         </td>
-                        <td data-label="Reference" className="mono">
+                        <td data-label="Receipt Ref" className="mono">
                           {entry.reference}
                         </td>
                       </tr>
@@ -460,22 +515,25 @@ export function WalletPage({ session }: { session: AuthSession }) {
           <div className="grid-2">
             {session.role === "Customer" && kyc && (
               <section className="card" aria-labelledby="kyc-heading">
-                <h2 id="kyc-heading">KYC Verification &amp; Daily Limit</h2>
+                <h2 id="kyc-heading">Increase Your Daily Limit (KYC)</h2>
                 <p>
                   Current Tier: <strong>{kyc.kycTier}</strong> (
                   {daily ? formatEgp(daily) + "/day" : "Daily limit unavailable"})
                 </p>
+                <p className="muted">
+                  Verify your identity to raise your daily spending limit from 5,000 EGP to 30,000 EGP.
+                </p>
                 {kyc.latestRequest && (
                   <div className="banner banner-info">
-                    Latest Request: <strong>{kyc.latestRequest.decision}</strong> · Evidence:{" "}
+                    Latest Request: <strong>{kyc.latestRequest.decision}</strong> · Reference:{" "}
                     <span className="mono">{kyc.latestRequest.evidenceReference}</span>
-                    {kyc.latestRequest.reason && <div>Reason: {kyc.latestRequest.reason}</div>}
+                    {kyc.latestRequest.reason && <div>Note: {kyc.latestRequest.reason}</div>}
                   </div>
                 )}
                 {kyc.kycTier !== "Verified" && kyc.latestRequest?.decision !== "Pending" && (
                   <form ref={kycFormRef} className="form-stack" onSubmit={(e) => void handleKycSubmit(e)}>
                     <div className="field">
-                      <label htmlFor="kyc-evidence">National ID / KYC Evidence Reference</label>
+                      <label htmlFor="kyc-evidence">Egyptian National ID Number</label>
                       <input
                         id="kyc-evidence"
                         name="evidenceReference"
@@ -484,11 +542,11 @@ export function WalletPage({ session }: { session: AuthSession }) {
                         required
                         value={kycEvidence}
                         onChange={(e) => setKycEvidence(e.target.value)}
-                        placeholder="e.g. NID-29901011234567"
+                        placeholder="e.g. 29901011234567"
                       />
                     </div>
                     <button type="submit" className="btn btn-primary" disabled={busy}>
-                      Request KYC Upgrade
+                      Request Limit Upgrade
                     </button>
                   </form>
                 )}
@@ -496,10 +554,10 @@ export function WalletPage({ session }: { session: AuthSession }) {
             )}
 
             <section className="card" aria-labelledby="devices-heading">
-              <h2 id="devices-heading">Receipt Notification Devices</h2>
+              <h2 id="devices-heading">Receipts &amp; Notifications</h2>
               {email === undefined ? <p>Email preferences unavailable.</p> :
                 <label><input type="checkbox" checked={email} disabled={saving} onChange={() => void toggleEmail()} /> Send email receipts</label>}
-              <p className="muted">Mandatory SMS receipts remain active even if push devices are added or removed.</p>
+              <p className="muted">SMS receipts are always sent when a payment completes or fails. Optionally add a push device or extra mobile number below.</p>
               <form className="form-stack" onSubmit={(e) => void handleAddDevice(e)}>
                 <div className="field">
                   <label htmlFor="dev-channel">Channel</label>
@@ -508,12 +566,12 @@ export function WalletPage({ session }: { session: AuthSession }) {
                     value={deviceChannel}
                     onChange={(e) => setDeviceChannel(e.target.value as "Sms" | "Push")}
                   >
-                    <option value="Push">Push</option>
-                    <option value="Sms">Sms</option>
+                    <option value="Push">Push Notification</option>
+                    <option value="Sms">SMS</option>
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="dev-address">Device Token or Address</label>
+                  <label htmlFor="dev-address">Push Token or Mobile Number</label>
                   <input
                     id="dev-address"
                     type="text"
@@ -521,11 +579,11 @@ export function WalletPage({ session }: { session: AuthSession }) {
                     required
                     value={deviceAddress}
                     onChange={(e) => setDeviceAddress(e.target.value)}
-                    placeholder="fcm_token_... or 010..."
+                    placeholder="e.g. my-phone-token or 01012345678"
                   />
                 </div>
                 <button type="submit" className="btn btn-secondary" disabled={busy}>
-                  Register Device
+                  Add Device
                 </button>
               </form>
 
