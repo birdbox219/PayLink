@@ -106,12 +106,34 @@ rm source.tar.gz
 if [ -n "__OLD__" ] && [ -f "__OLD__/.env" ]; then
   cp "__OLD__/.env" .env
 else
-  umask 077
-  printf 'POSTGRES_PASSWORD=%s\nPAYLINK_API_PASSWORD=%s\n' \
-    "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
+  bash scripts/local-secrets.sh .env
 fi
 chmod 600 .env
-docker compose -p __PROJECT__ config --quiet
+has_key() {
+  grep -qE "^$1=" .env 2>/dev/null
+}
+ensure_var() {
+  if ! has_key "$1"; then
+    printf '%s=%s\n' "$1" "$2" >> .env
+  fi
+}
+ensure_var PAYLINK_AUTH_ISSUER "paylink-local-$(openssl rand -hex 8)"
+ensure_var PAYLINK_AUTH_AUDIENCE "paylink-local-client"
+for key in POSTGRES_PASSWORD PAYLINK_API_PASSWORD RABBITMQ_PASSWORD PAYLINK_AUTH_SIGNING_KEY \
+  TOPUPNET_SIGNING_SECRET ELECTROCO_V2_SIGNING_SECRET ELECTROCO_SETTLEMENT_SIGNING_KEY \
+  AQUACO_SETTLEMENT_SIGNING_KEY TOPUPNET_SETTLEMENT_SIGNING_KEY NETCO_SETTLEMENT_SIGNING_KEY; do
+  ensure_var "$key" "$(openssl rand -hex 32)"
+done
+ensure_var COMPOSE_PROFILES "topupnet"
+ensure_var RABBITMQ_USER "paylink"
+ensure_var ELECTROCO_API_VERSION "1"
+ensure_var ELECTROCO_PAYMENT_DELAY_MS "0"
+ensure_var AQUACO_PAYMENT_DELAY_MS "3000"
+ensure_var TOPUPNET_CALLBACK_DELAY_MS "1500"
+ensure_var TOPUPNET_DUPLICATE_CALLBACK "false"
+ensure_var TOPUPNET_REFUSE "false"
+ensure_var NETCO_CUTOFF "18:00"
+docker compose -p __PROJECT__ --profile topupnet config --quiet
 EOF
 )
 prepare=${prepare/__NEW__/$new_dir}
@@ -119,19 +141,25 @@ prepare=${prepare/__OLD__/$old_dir}
 prepare=${prepare/__PROJECT__/$project}
 ssh "${opts[@]}" "$host" "$prepare"
 
-step "Building and starting project '$project' (enter the sudo password if asked)"
-compose_command="cd '$new_dir' && sudo docker compose -p '$project' up --build -d"
-if [ ! -t 0 ]; then
-  printf 'warning: this shell cannot type the sudo password; the release is staged and ready.\n' >&2
-  printf 'Run this in your own terminal:\n    ssh -t %s "%s"\n' "$host" "$compose_command" >&2
-  exit 2
+if ssh "${opts[@]}" "$host" 'docker info >/dev/null 2>&1'; then
+  step "Building and starting project '$project'"
+  ssh "${opts[@]}" "$host" "cd '$new_dir' && docker compose -p '$project' --profile topupnet up --build -d"
+else
+  step "Building and starting project '$project' (enter the sudo password if asked)"
+  compose_command="cd '$new_dir' && sudo docker compose -p '$project' --profile topupnet up --build -d"
+  if [ ! -t 0 ]; then
+    printf 'warning: this shell cannot type the sudo password; the release is staged and ready.\n' >&2
+    printf 'Run this in your own terminal:\n    ssh -t %s "%s"\n' "$host" "$compose_command" >&2
+    exit 2
+  fi
+  ssh -t "${opts[@]}" "$host" "$compose_command"
 fi
-ssh -t "${opts[@]}" "$host" "$compose_command"
 
 if [ "$verify" = 1 ]; then
   step 'Checking endpoints on the Docker host'
   checks=$(cat <<'EOF'
 base=http://127.0.0.1:__PORT__
+web=http://127.0.0.1:3000
 for i in $(seq 1 30); do
   if curl -fsS --max-time 5 "$base/health" >/dev/null 2>&1; then break; fi
   sleep 2
@@ -146,6 +174,9 @@ check /health/live
 check /health/ready
 check /api/system/info
 check /openapi/v1.json
+web_code=$(curl -s -o /tmp/paylink-probe -w '%{http_code}' --max-time 5 "$web/" || echo 000)
+printf '    %-20s HTTP %s\n' "web /" "$web_code"
+[ "$web_code" = 200 ] || status=1
 rm -f /tmp/paylink-probe
 exit $status
 EOF
