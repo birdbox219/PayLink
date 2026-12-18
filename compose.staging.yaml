@@ -1,0 +1,34 @@
+# Use with compose.yaml and a separate project name and env file. Local synthetic staging only.
+services:
+  postgres:
+    ports: !reset []
+  rabbitmq:
+    ports: !reset []
+  paylink-api:
+    ports: !reset []
+    environment:
+      Authentication__SigningKey: ${PAYLINK_AUTH_SIGNING_KEY:?Missing JWT signing key}
+      Authentication__Issuer: ${PAYLINK_AUTH_ISSUER:?Missing JWT issuer}
+      Authentication__Audience: ${PAYLINK_AUTH_AUDIENCE:?Missing JWT audience}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:?Missing broker password}
+      Billers__TopUpNet__SigningSecret: ${TOPUPNET_SIGNING_SECRET:?Missing callback secret}
+      Settlement__SigningKeys__netco: ${NETCO_SETTLEMENT_SIGNING_KEY:?Missing settlement key}
+  paylink-web:
+    ports: !reset []
+  electroco-mock:
+    ports: !reset []
+  aquaco-mock:
+    ports: !reset []
+  topupnet-mock:
+    ports: !reset []
+  gateway:
+    image: caddy:2.10-alpine
+    depends_on:
+      - paylink-web
+    volumes:
+      - ./infra/staging/Caddyfile:/etc/caddy/Caddyfile:ro
+      - gateway-data:/data
+    ports:
+      - "127.0.0.1:8443:443"
+volumes:
+  gateway-data:

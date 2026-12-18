@@ -26,6 +26,49 @@ public sealed class AuthSessionApiTests
     private const string Key = "integration-test-only-paylink-session-signing-key";
 
     [Fact]
+    public async Task BrowserCookiesRequireExplicitSameOriginAndMatchingAccount()
+    {
+        using var app = CreateApp(new InMemoryAccountsAndSessionsStore());
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        const string email = "browser@example.org";
+        const string password = "StrongPassword123!";
+        using var register = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            name = "Browser Test",
+            email,
+            phone = "01012345678",
+            password
+        });
+        register.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Add("X-PayLink-Web", "1");
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { identifier = email, password });
+        login.EnsureSuccessStatusCode();
+        var metadata = await login.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(metadata.TryGetProperty("accessToken", out _));
+        Assert.False(metadata.TryGetProperty("refreshToken", out _));
+        Assert.Equal("Cookie", metadata.GetProperty("tokenType").GetString());
+        var cookies = login.Headers.GetValues("Set-Cookie").ToList();
+        Assert.Equal(2, cookies.Count);
+        Assert.All(cookies, cookie =>
+        {
+            Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        });
+        const string endpoint = "/api/billers";
+        client.DefaultRequestHeaders.Add("X-PayLink-User", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(endpoint)).StatusCode);
+        client.DefaultRequestHeaders.Remove("X-PayLink-User");
+        client.DefaultRequestHeaders.Add("X-PayLink-User", metadata.GetProperty("userId").GetString());
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(endpoint)).StatusCode);
+        client.DefaultRequestHeaders.Remove("Sec-Fetch-Site");
+        (await client.GetAsync(endpoint)).EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Remove("X-PayLink-Web");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(endpoint)).StatusCode);
+    }
+
+    [Fact]
     public async Task LoginWithEmailOrPhoneIssuesShortLivedJwtAndRotatingRefreshToken()
     {
         var store = new InMemoryAccountsAndSessionsStore();

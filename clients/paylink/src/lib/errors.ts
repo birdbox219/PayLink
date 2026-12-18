@@ -38,11 +38,13 @@ function defaultStatusMessage(status: number): string {
 
 export async function parseApiError(response: Response): Promise<ApiError> {
   const status = response.status;
+  const retry = response.headers.get("Retry-After");
+  const suffix = status === 429 && retry ? ` Retry after ${retry} seconds.` : "";
   const raw = await response.text().catch(() => "");
   const trimmed = raw.trim();
 
   if (!trimmed) {
-    return new ApiError(defaultStatusMessage(status), status);
+    return new ApiError(defaultStatusMessage(status) + suffix, status);
   }
 
   try {
@@ -74,7 +76,7 @@ export async function parseApiError(response: Response): Promise<ApiError> {
       firstFieldMessage ||
       defaultStatusMessage(status);
 
-    return new ApiError(message, status, {
+    return new ApiError(message + suffix, status, {
       code: typeof body.code === "string" ? body.code : undefined,
       fieldErrors,
       reference: typeof body.reference === "string" ? body.reference : undefined,
@@ -82,6 +84,6 @@ export async function parseApiError(response: Response): Promise<ApiError> {
     });
   } catch {
     const unquoted = trimmed.replace(/^"(.*)"$/, "$1");
-    return new ApiError(unquoted || defaultStatusMessage(status), status);
+    return new ApiError((unquoted || defaultStatusMessage(status)) + suffix, status);
   }
 }

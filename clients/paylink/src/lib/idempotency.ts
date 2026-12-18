@@ -1,3 +1,5 @@
+import { loadSession } from "./session";
+const owner = () => loadSession()?.userId ?? "guest";
 const IDEM_PREFIX = "paylink.idem.";
 const RECENT_PAYMENTS_KEY = "paylink.recent-payments.v1";
 
@@ -18,18 +20,18 @@ export function generateIdempotencyKey(): string {
 }
 
 /**
- * Generates and persists a scoped `Idempotency-Key` in localStorage prior to submitting
+ * Generates and persists a scoped `Idempotency-Key` in sessionStorage prior to submitting
  * a money mutation so retries or network drops replay the exact same key (`US-10`, `US-40`).
  */
 export function getOrCreatePendingKey(scope: string): string {
-  const storageKey = `${IDEM_PREFIX}${scope}`;
+  const storageKey = `${IDEM_PREFIX}${owner()}.${scope}`;
   try {
-    const existing = window.localStorage.getItem(storageKey);
+    const existing = window.sessionStorage.getItem(storageKey);
     if (existing && existing.trim().length > 0) {
       return existing;
     }
     const created = generateIdempotencyKey();
-    window.localStorage.setItem(storageKey, created);
+    window.sessionStorage.setItem(storageKey, created);
     return created;
   } catch {
     return generateIdempotencyKey();
@@ -38,7 +40,7 @@ export function getOrCreatePendingKey(scope: string): string {
 
 export function clearPendingKey(scope: string): void {
   try {
-    window.localStorage.removeItem(`${IDEM_PREFIX}${scope}`);
+    window.sessionStorage.removeItem(`${IDEM_PREFIX}${owner()}.${scope}`);
   } catch {
     // Ignore storage unavailability
   }
@@ -51,7 +53,7 @@ export function rememberPaymentReference(entry: Omit<RememberedPayment, "savedAt
       { ...entry, savedAtUtc: new Date().toISOString() },
       ...existing,
     ].slice(0, 15);
-    window.localStorage.setItem(RECENT_PAYMENTS_KEY, JSON.stringify(next));
+    window.sessionStorage.setItem(RECENT_PAYMENTS_KEY + owner(), JSON.stringify(next));
   } catch {
     // Ignore storage unavailability
   }
@@ -59,11 +61,18 @@ export function rememberPaymentReference(entry: Omit<RememberedPayment, "savedAt
 
 export function getRememberedPayments(): RememberedPayment[] {
   try {
-    const raw = window.localStorage.getItem(RECENT_PAYMENTS_KEY);
+    const raw = window.sessionStorage.getItem(RECENT_PAYMENTS_KEY + owner());
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as RememberedPayment[]) : [];
   } catch {
     return [];
   }
+}
+
+/** Keep funding credentials and recipient numbers out of browser storage keys. */
+export async function fundingScope(kind: string, amount: string, destination: string): Promise<string> {
+  const payload = new TextEncoder().encode(JSON.stringify([owner(), kind, amount, destination]));
+  const digest = await crypto.subtle.digest("SHA-256", payload);
+  return kind + ":" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }

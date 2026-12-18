@@ -3,9 +3,9 @@ import { BillInquiryFlow } from "../../components/BillInquiryFlow";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useLiveAnnouncer } from "../../components/LiveAnnouncer";
 import { StatusBadge } from "../../components/StatusBadge";
-import { apiJson } from "../../lib/apiClient";
+import { apiJson, paymentPage } from "../../lib/apiClient";
 import { useAccessibleForm } from "../../lib/formA11y";
-import { clearPendingKey, getOrCreatePendingKey } from "../../lib/idempotency";
+import { clearPendingKey, fundingScope, getOrCreatePendingKey } from "../../lib/idempotency";
 import { formatEgp, isValidEgpString } from "../../lib/money";
 import type { AgentCashInCreatedResponse, AuthSession, PaymentResponse, WalletResponse } from "../../lib/types";
 
@@ -32,16 +32,23 @@ export function AgentPage({ session }: { session: AuthSession }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function loadAgentState() {
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [pageError, setPageError] = useState(false);
+  async function loadAgentState(after?: string) {
     setLoading(true);
     try {
       const [wallet, payments] = await Promise.all([
         apiJson<WalletResponse>("/api/wallets/me"),
-        apiJson<PaymentResponse[]>("/api/payments"),
+        paymentPage(after),
       ]);
       setFloatWallet(wallet);
-      setSales(payments);
+      setCursor(payments.next);
+      setPageError(false);
+      setSales(previous => after
+        ? [...previous, ...payments.rows.filter(row => !previous.some(old => old.paymentId === row.paymentId))]
+        : payments.rows);
     } catch (err: unknown) {
+      setPageError(true);
       setError(err instanceof Error ? err.message : "Could not load agent float or sales.");
     } finally {
       setLoading(false);
@@ -71,7 +78,7 @@ export function AgentPage({ session }: { session: AuthSession }) {
     setBusy(true);
     setError("");
     setNotice("");
-    const scope = `agent-cash:${customerPhone.trim()}:${cashAmount.trim()}`;
+    const scope = await fundingScope("agent-cash", cashAmount.trim(), customerPhone.trim());
     const key = getOrCreatePendingKey(scope);
     try {
       const created = await apiJson<AgentCashInCreatedResponse>("/api/wallets/topup/agent-cash", {
@@ -305,6 +312,8 @@ export function AgentPage({ session }: { session: AuthSession }) {
             </table>
           </div>
         )}
+        {pageError && <p role="alert">Could not update history. Please retry.</p>}
+        {cursor && <button type="button" className="btn btn-secondary" onClick={() => void loadAgentState(cursor)}>Load older payments</button>}
       </section>
 
       <ConfirmDialog

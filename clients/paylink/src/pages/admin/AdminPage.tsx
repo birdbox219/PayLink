@@ -1,3 +1,5 @@
+import { Configuration } from "./Configuration";
+import { Finance, cairoToday } from "./Finance";
 import { useState, type FormEvent } from "react";
 import { useLiveAnnouncer } from "../../components/LiveAnnouncer";
 import { BillerCatalogAdmin } from "../../features/biller-catalog/BillerCatalogAdmin";
@@ -11,7 +13,7 @@ import type {
   RegisterResponse,
 } from "../../lib/types";
 
-type AdminTab = "catalog" | "agents" | "integrity" | "audit";
+type AdminTab = "catalog" | "agents" | "integrity" | "audit" | "finance" | "configuration";
 
 export function AdminPage({ session }: { session: AuthSession }) {
   const { announcePolite, announceAssertive } = useLiveAnnouncer();
@@ -30,7 +32,7 @@ export function AdminPage({ session }: { session: AuthSession }) {
   const [provisionedAgent, setProvisionedAgent] = useState<RegisterResponse | null>(null);
 
   // Ledger Integrity state
-  const [businessDate, setBusinessDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [businessDate, setBusinessDate] = useState(cairoToday);
   const [integrityReport, setIntegrityReport] = useState<LedgerIntegrityReport | null>(null);
 
   // Audit Events state
@@ -145,6 +147,8 @@ export function AdminPage({ session }: { session: AuthSession }) {
             <button type="button" role="tab" aria-selected={tab === "integrity"} className="tab-btn" onClick={() => setTab("integrity")}>
               Ledger Integrity
             </button>
+            <button type="button" role="tab" aria-selected={tab === "configuration"} className="tab-btn" onClick={() => setTab("configuration")}>Configuration</button>
+            <button type="button" role="tab" aria-selected={tab === "finance"} className="tab-btn" onClick={() => setTab("finance")}>Finance</button>
           </>
         )}
         <button type="button" role="tab" aria-selected={tab === "audit"} className="tab-btn" onClick={() => setTab("audit")}>
@@ -163,6 +167,8 @@ export function AdminPage({ session }: { session: AuthSession }) {
         </div>
       )}
 
+      {isAdmin && tab === "configuration" && <Configuration />}
+      {isAdmin && tab === "finance" && <Finance />}
       {tab === "catalog" && isAdmin && <BillerCatalogAdmin request={authenticatedRequest} />}
 
       {tab === "agents" && isAdmin && (

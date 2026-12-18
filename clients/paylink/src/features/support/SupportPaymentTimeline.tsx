@@ -155,6 +155,7 @@ export function SupportPaymentTimeline({ request }: {
           <div className="support-grid">
             <div className="support-card">
               <strong>Status</strong>
+              <div className="mono">{timeline.reference}</div>
               <div>{stateLabels[timeline.state] ?? timeline.state}</div>
               <div>Channel: {formatChannelValue(timeline.channel)}</div>
               {timeline.maskedRecipientPhone && <div>Buyer Phone: {timeline.maskedRecipientPhone}</div>}

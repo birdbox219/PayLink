@@ -79,6 +79,22 @@ jobs:
           path: TestResults/
           if-no-files-found: error
 
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/paylink
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/paylink/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
   docker-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -89,6 +105,10 @@ jobs:
           umask 077
           printf 'POSTGRES_PASSWORD=%s\nPAYLINK_API_PASSWORD=%s\n' \
             "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
+          for key in PAYLINK_AUTH_SIGNING_KEY RABBITMQ_PASSWORD TOPUPNET_SIGNING_SECRET NETCO_SETTLEMENT_SIGNING_KEY; do
+            echo "$key=$(openssl rand -hex 32)" >> .env
+          done
+          printf 'PAYLINK_AUTH_ISSUER=ci\nPAYLINK_AUTH_AUDIENCE=ci\n' >> .env
           docker compose config --quiet
           docker compose up --build -d
       - name: Verify database readiness, API, Swagger, and mocks
@@ -104,9 +124,17 @@ jobs:
           curl -fsS http://127.0.0.1:8080/health/ready | grep -Fx Healthy
           curl -fsS http://127.0.0.1:8080/api/system/info | jq -e '.service == "PayLink API"'
           curl -fsS http://127.0.0.1:8080/openapi/v1.json | jq -e '.paths["/api/system/info"].get != null'
+          curl -fsS http://127.0.0.1:8080/openapi/v1.json | python3 tests/e2e/contract.py
           curl -fsS http://127.0.0.1:8080/swagger/index.html >/dev/null
           curl -fsS http://127.0.0.1:5001/health >/dev/null
           curl -fsS http://127.0.0.1:5002/health >/dev/null
+      - name: Browser journeys and accessibility
+        run: |
+          npm ci --prefix clients/paylink
+          python3 -m pip install playwright==1.55.0
+          python3 -m playwright install --with-deps chromium
+          bash tests/e2e/compose.sh
+          bash tests/operations/restore.sh "$(docker compose ps -q postgres)"
       - name: Startup diagnostics
         if: failure()
         run: docker compose logs --no-color --tail=100

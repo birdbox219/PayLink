@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { clearSession } from "../lib/session";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
@@ -27,6 +28,7 @@ if (typeof HTMLDialogElement !== "undefined") {
 
 afterEach(() => {
   cleanup();
+  clearSession();
   window.localStorage.clear();
   vi.restoreAllMocks();
 });

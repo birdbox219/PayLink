@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   apiJson,
+  paymentPage,
   authenticatedRequest,
   resetApiClientStateForTests,
   setSessionRedirectHandler,
@@ -162,5 +163,43 @@ describe("authenticatedRequest & error normalization", () => {
 
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 403 })));
     await expect(apiJson("/api/test")).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe("browser session and history", () => {
+  it("only persists cookie session metadata and sets the account guard", async () => {
+    const session = makeSession({tokenType: "Cookie"});
+    saveSession(session);
+    expect(loadSession()?.accessToken).toBeUndefined();
+    expect(loadSession()?.refreshToken).toBeUndefined();
+    expect(JSON.stringify(localStorage)).not.toContain("acc-initial");
+    expect(JSON.stringify(localStorage)).not.toContain("ref-initial");
+    const request = vi.fn(async (_url: string, _init: RequestInit) => new Response("[]", {
+      headers: {"X-Next-Cursor": "page-2"},
+    }));
+    vi.stubGlobal("fetch", request);
+    expect((await paymentPage()).next).toBe("page-2");
+    const headers = new Headers(request.mock.calls[0][1].headers);
+    expect(headers.get("X-PayLink-Web")).toBe("1");
+    expect(headers.get("X-PayLink-User")).toBe(session.userId);
+    expect(headers.has("Authorization")).toBe(false);
+    await paymentPage("page-2");
+    expect(request.mock.calls[1][0]).toBe("/api/payments?cursor=page-2");
+  });
+
+  it("reports the retry delay without resubmitting a rejected intent", async () => {
+    const request = vi.fn(async () => new Response('{"message":"Velocity limit."}', {
+      status: 429, headers: {"Retry-After": "45"},
+    }));
+    vi.stubGlobal("fetch", request);
+    await expect(apiJson("/api/payments", {method:"POST"})).rejects.toThrow("Retry after 45 seconds.");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a cookie session on temporary refresh failure", async () => {
+    saveSession(makeSession({tokenType:"Cookie", accessTokenExpiresAt: new Date(0).toISOString()}));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", {status:503})));
+    await expect(apiJson("/api/wallets/me")).rejects.toMatchObject({status:503});
+    expect(loadSession()?.role).toBe("Customer");
   });
 });

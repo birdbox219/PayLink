@@ -755,3 +755,11 @@ dialog::backdrop {
   border-color: var(--dark-cyan-ink);
   color: #ffffff;
 }
+
+.card, .field, .card > * { min-width: 0; }
+.mono, .card strong, .banner, dd { overflow-wrap: anywhere; }
+[role="tablist"], .form-actions { flex-wrap: wrap; }
+input, select, textarea { max-width: 100%; }
+.finance-data { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 12rem),1fr)); gap: 1rem; }
+.finance-data dt { text-transform: capitalize; }
+.finance-data dd { margin: .25rem 0; font-variant-numeric: tabular-nums; font-weight: 600; }

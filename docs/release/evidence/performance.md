@@ -1,0 +1,24 @@
+# Local payment results
+
+The release build ran on a four-CPU, 16 GiB Linux executor using PostgreSQL 17 and RabbitMQ 4 containers. The API and TopUpNet mock ran on loopback, with a 10 ms configured callback delay. The delay is a mock setting. It does not measure provider round-trip time. Independent wallets started with 500.00 EGP, each paying four distinct mobile destinations. No risk or database checks were disabled.
+
+## Sustained run
+
+On 18 December 2026 at 09:10:38 UTC the corrected k6 1.7.1 workload scheduled 100 authorizations/s for 60 seconds. It recorded 6,000 accepted requests, zero failed requests, zero dropped iterations and a 187.32 ms authorization p95. The sample at 09:11:40 showed 4,845 completed and 1,155 pending. By 09:11:49 PostgreSQL had 6,000 unique completions, 6,000 holds, 6,000 captures and no pending items. The periodic samples independently confirm completion by 09:11:50 and zero deadlocks. The snapshot checks found no negative wallet buckets, duplicate captures, hold mismatches or unbalanced journals.
+
+[Generator summary](sustained.json) · [PostgreSQL samples](sustained-drain.txt) · [Ledger checks](sustained-ledger.txt)
+
+Delivery was still draining after payment completion. The initial operations check showed 4,100 unpublished events, 1,514 undelivered notifications, 370 queued, zero dead letters and no overdue batches. Payment throughput does not establish notification delivery latency.
+
+The original audit lookup hit the five-second timeout on this dataset. Splitting direct and payment-level evidence into equivalent absence checks returned zero findings in 124 ms as the restricted PostgreSQL role. A separate application test on a loopback restore with dispatch disabled returned a clean report with zero findings in 3.04 seconds including cold start of the query. Streaming the backup into a new database and verifying all 13,500 journals took seven seconds. Recovery across a provider confirmation made after backup still needs separate evidence.
+
+## Earlier trials
+
+| Trial | Observed result | Follow-up |
+|---|---|---|
+| Serial dispatch | 6,000 accepted, 3,763 completed by cutoff after excluding four warm-ups | Read oldest eligible holds in bounded batches with independent transactions |
+| Six concurrent dispatches during competing workload | 518 HTTP failures in 5,773 requests and database connection exhaustion | Cap pool at 24 and use three concurrent dispatches |
+| First bounded rerun | Extra arrival at the 60 s boundary aborted the load generator, leaving 5,995 completions | Guard the fixed schedule at exactly 6,000 without changing acceptance thresholds |
+| Concurrent image build and .NET tests | 5,905 accepted, 96 dropped iterations, 1.05 s p95 | Keep build activity separate from capacity measurement |
+
+These are local measurements. Keep release review open for extended stability, provider and notification fault isolation, interruption tests and staging-specific measurements.

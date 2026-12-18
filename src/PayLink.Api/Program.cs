@@ -34,6 +34,24 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
+    options.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            var request = context.Request;
+            if (BrowserSession.Requested(request) && !request.Headers.ContainsKey("Authorization"))
+                context.Token = request.Cookies["paylink_access"];
+            return Task.CompletedTask;
+        },
+        OnTokenValidated = context =>
+        {
+            var request = context.Request;
+            if (BrowserSession.Requested(request) &&
+                request.Headers["X-PayLink-User"] != context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value)
+                context.Fail("Account changed. Sign in again.");
+            return Task.CompletedTask;
+        }
+    };
     var authentication = builder.Configuration.GetSection("Authentication");
     options.Authority = authentication["Authority"];
     options.Audience = authentication["Audience"];
@@ -226,6 +244,8 @@ builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
         Password = builder.Configuration["Database:Password"]
             ?? throw new InvalidOperationException("Database:Password is required."),
         Timeout = 3,
+        // Leave database capacity for maintenance and the migration role.
+        MaxPoolSize = builder.Configuration.GetValue("Database:MaxPoolSize", 24),
         CommandTimeout = args.Contains("--migrate", StringComparer.Ordinal) ? 60 : 5
     };
     return NpgsqlDataSource.Create(connection.ConnectionString);

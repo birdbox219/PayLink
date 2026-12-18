@@ -11,7 +11,7 @@ type AuthTab = "signin" | "register" | "recover";
 function resolveSafeNextPath(roleHome: string): string {
   const params = new URLSearchParams(window.location.search);
   const next = params.get("next");
-  if (next && next.startsWith("/") && !next.startsWith("//") && next !== "/index.html") {
+  if (next && /^\/(wallet|agent|support|admin|pay)\.html(\?.*)?$/.test(next)) {
     return next;
   }
   return roleHome;
