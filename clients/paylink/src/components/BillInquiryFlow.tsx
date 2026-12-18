@@ -270,7 +270,13 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
   }
 
   function openConfirmation() {
-    if (!quote) return;
+    if (!quote || submittingPayment) return;
+    if (formatCountdown(quote.expiresAtUtc, Date.now()).expired) {
+      const msg = "This quote has expired. Request a new quote before confirming payment.";
+      setError(msg);
+      announceAssertive(msg);
+      return;
+    }
     if (channel === "RetailAgent" && !buyerPhone.trim()) {
       const msg = "Enter the walk-in buyer's Egyptian mobile number before confirming.";
       setError(msg);
@@ -283,7 +289,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
   }
 
   async function confirmAndPay() {
-    if (!quote) return;
+    if (!quote || submittingPayment) return;
     setSubmittingPayment(true);
     setError("");
     setNotice("");

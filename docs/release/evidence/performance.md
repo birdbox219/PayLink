@@ -56,3 +56,14 @@ Samples were roughly ten seconds apart. API memory and database sessions remaine
 All 1,804 SMS notifications were delivered. No simulated push devices were registered in this profile, so all 1,804 push outcomes were terminal failures under US-26. The operational view correctly indicated degraded delivery. This run does not demonstrate successful push delivery. The [fault-isolation exercise](../readiness.md#local-recovery-rehearsal) used registered devices.
 
 [k6 summary](soak.json) · [Ledger and channel totals](soak-ledger.txt) · [API and database samples](soak-resources.csv) · [Broker and delivery samples](soak-operations.csv)
+
+## Final instrumented candidate repeats (Ubuntu VM, 4 CPU / 7.7 GiB RAM)
+
+On 18 December 2026 (`11:10–11:13 UTC`), the final OpenTelemetry- and Prometheus-instrumented candidate (`PayLink.Api` with `/metrics` and `OperationalMetricsWorker` active, default `Logging__LogLevel__Default=Warning`) ran `smoke`, `sustained` (100 authorizations/s for 60 s), and `stress` (ramp up to 150/s) using containerized `grafana/k6:1.0.0` against isolated Compose stacks on a four-CPU, 7.7 GiB Ubuntu 24.04 host (`TopUpNet` callback delay `10 ms`).
+
+| Profile | Accepted and completed | Authorization avg | Authorization p95 | Failed / Dropped | Evidence |
+|---|---:|---:|---:|---:|---|
+| Sustained (100/s for 60 s) | 6,000 | 37.20 ms | 97.80 ms | 0 / 0 | [k6](sustained-otel.json) |
+| Stress ramp to 150/s | 5,299 | 35.72 ms | 80.52 ms | 0 / 0 | [k6](stress-otel.json) |
+
+Both runs drained all unique completions within one second of the load end boundary with zero PostgreSQL deadlocks and passing `tests/operations/check.sql` ledger invariants (`6,004` captures/holds including four warm-ups for sustained; `5,303` captures/holds for stress). On the stress run, Prometheus `/metrics` matched SQL counts exactly (`paylink_payment_authorizations_total{channel="Direct",status_code="202"} = 5303`, `paylink_biller_dispatch_total{biller="TopUpNet",outcome="2xx"} = 5303`, 5,290 of 5,303 provider HTTP dispatches `<= 5 ms`). Rates above 150/s remain unvalidated and production capacity depends on real external biller latency.

@@ -1,69 +1,25 @@
-POST /api/accounts/kyc/upgrade 201 400 401 403 409
-GET /api/accounts/me/devices 200 401
-POST /api/accounts/me/devices 201 400 401
-DELETE /api/accounts/me/devices/{id} 204 401 404
-GET /api/accounts/me/kyc 200 401 403 404
-GET /api/accounts/me/limits 200
-GET /api/accounts/me/notification-preferences 200
-PUT /api/accounts/me/notification-preferences 200
-POST /api/admin/agents 201 400 401 403 409
-GET /api/admin/batches/netco/{businessDate} 200
-GET /api/admin/billers 200
-POST /api/admin/billers 200
-GET /api/admin/billers/{biller} 200
-PUT /api/admin/billers/{biller} 200
-GET /api/admin/billers/{biller}/services 200
-POST /api/admin/billers/{biller}/services 200
-GET /api/admin/billers/{biller}/services/{service} 200
-PUT /api/admin/billers/{biller}/services/{service} 200
-GET /api/admin/configs 200
-PUT /api/admin/configs/{ruleKey} 200
-GET /api/admin/operations 200
-GET /api/admin/reconciliation/runs/{runId} 200 401 403 404
-POST /api/admin/reconciliation/{billerCode} 200 202 400 401 403 409
-GET /api/admin/reports/daily 200
-GET /api/admin/reports/ledger-integrity 200
-POST /api/agent/payments 202 400 401 403 409 422 429
-POST /api/agent/refund-requests/{id}/cash-return 200
-GET /api/audit/events 200 401 403
-POST /api/auth/login 200 400 401 403
-POST /api/auth/logout 204 400 401
-POST /api/auth/password-reset/confirm 204 400 401 403
-POST /api/auth/password-reset/requests 202 400
-POST /api/auth/refresh 200 400 401 403
-POST /api/auth/register 201 400 409
-GET /api/billers 200
-GET /api/billers/{biller}/services 200
-POST /api/bills/inquire 200 400 401 403 422 503
-GET /api/payments 200 401 403
-POST /api/payments 202 400 401 403 409 422 429
-GET /api/payments/{reference} 200 401 403 404
-GET /api/payments/{reference}/refund-requests 200
-POST /api/payments/{reference}/refund-requests 200
-POST /api/support/accounts/{userId}/block 200 400 401 403 404
-GET /api/support/accounts/{userId}/restrictions 200 401 403
-POST /api/support/accounts/{userId}/unblock 200 400 401 403 404
-GET /api/support/discrepancies 200 401 403
-POST /api/support/discrepancies/{conflictKey}/resolution 200 400 401 403 404 409
-GET /api/support/kyc-requests 200 401 403
-POST /api/support/kyc-requests/{id}/decision 200 400 401 403 404 409
-GET /api/support/payments/{reference} 200 401 403 404
-GET /api/support/payments/{reference}/timeline 200 401 403 404
-GET /api/support/refund-requests 200
-POST /api/support/refund-requests/{id}/approve 200
-POST /api/support/refund-requests/{id}/decline 200
-GET /api/system/info 200
-GET /api/wallets/me 200 401 403 404
-GET /api/wallets/me/ledger 200 400 401 403 404
-GET /api/wallets/me/topups/{reference} 200 401 403 404
-POST /api/wallets/topup/agent-cash 201 400 401 403 404 409 422
-POST /api/wallets/topup/card 201 400 401 403 409 422 503
-GET /api/wallets/{walletId}/ledger 200 400 401 403 404
-POST /api/webhooks/{billerCode} 200 400 401
+AgentCashInRequest.amount required string
+AgentCashInRequest.currency optional ['null', 'string']
+AgentCashInRequest.customerPhone required string
+AuditEventView.action required string
+AuditEventView.actorJob required ['null', 'string']
+AuditEventView.actorUserId required ['null', 'string']
+AuditEventView.atUtc required string
+AuditEventView.correlationId required ['null', 'string']
+AuditEventView.entityRef required string
+AuditEventView.entityType required string
+AuditEventView.id required string
+AuditEventView.maskedAfter required ['null', 'string']
+AuditEventView.maskedBefore required ['null', 'string']
+AuditEventView.reason required ['null', 'string']
 AuthorizePaymentRequest.authorizedTotal required #/components/schemas/JsonElement
 AuthorizePaymentRequest.buyerPhone optional ['null', 'string']
 AuthorizePaymentRequest.currency required string
 AuthorizePaymentRequest.quoteId required string
+BillInquiryRequest.accountReference required string
+BillInquiryRequest.billerCode required string
+BillInquiryRequest.declaredPrincipal optional None
+BillInquiryRequest.serviceCode required string
 BillInquiryResponse.accountReference required string
 BillInquiryResponse.billerCode required string
 BillInquiryResponse.billingPeriod required ['null', 'string']
@@ -79,6 +35,79 @@ BillInquiryResponse.quoteId required string
 BillInquiryResponse.serviceCode required string
 BillInquiryResponse.total required string
 BillInquiryResponse.unverified optional boolean
+DELETE /api/accounts/me/devices/{id} 204 401 404
+DiscrepancyCase.assigneeActorId required ['null', 'string']
+DiscrepancyCase.billerCode required string
+DiscrepancyCase.conflictKey required string
+DiscrepancyCase.conflictType required string
+DiscrepancyCase.evidenceSources required array
+DiscrepancyCase.openedAtUtc required string
+DiscrepancyCase.paymentReference required string
+DiscrepancyCase.reason required string
+DiscrepancyCase.resolutionReason required ['null', 'string']
+DiscrepancyCase.resolvedAtUtc required ['null', 'string']
+DiscrepancyCase.status required #/components/schemas/DiscrepancyResolutionDisposition
+GET /api/accounts/me/devices 200 401
+GET /api/accounts/me/kyc 200 401 403 404
+GET /api/accounts/me/limits 200
+GET /api/accounts/me/notification-preferences 200
+GET /api/admin/batches/netco/{businessDate} 200
+GET /api/admin/billers 200
+GET /api/admin/billers/{biller} 200
+GET /api/admin/billers/{biller}/services 200
+GET /api/admin/billers/{biller}/services/{service} 200
+GET /api/admin/configs 200
+GET /api/admin/operations 200
+GET /api/admin/reconciliation/runs/{runId} 200 401 403 404
+GET /api/admin/reports/daily 200
+GET /api/admin/reports/ledger-integrity 200
+GET /api/audit/events 200 401 403
+GET /api/billers 200
+GET /api/billers/{biller}/services 200
+GET /api/payments 200 401 403
+GET /api/payments/{reference} 200 401 403 404
+GET /api/payments/{reference}/refund-requests 200
+GET /api/support/accounts/{userId}/restrictions 200 401 403
+GET /api/support/discrepancies 200 401 403
+GET /api/support/kyc-requests 200 401 403
+GET /api/support/payments/{reference} 200 401 403 404
+GET /api/support/payments/{reference}/timeline 200 401 403 404
+GET /api/support/refund-requests 200
+GET /api/system/info 200
+GET /api/wallets/me 200 401 403 404
+GET /api/wallets/me/ledger 200 400 401 403 404
+GET /api/wallets/me/topups/{reference} 200 401 403 404
+GET /api/wallets/{walletId}/ledger 200 400 401 403 404
+POST /api/accounts/kyc/upgrade 201 400 401 403 409
+POST /api/accounts/me/devices 201 400 401
+POST /api/admin/agents 201 400 401 403 409
+POST /api/admin/billers 200
+POST /api/admin/billers/{biller}/services 200
+POST /api/admin/reconciliation/{billerCode} 200 202 400 401 403 409
+POST /api/agent/payments 202 400 401 403 409 422 429
+POST /api/agent/refund-requests/{id}/cash-return 200
+POST /api/auth/login 200 400 401 403
+POST /api/auth/logout 204 400 401
+POST /api/auth/password-reset/confirm 204 400 401 403
+POST /api/auth/password-reset/requests 202 400
+POST /api/auth/refresh 200 400 401 403
+POST /api/auth/register 201 400 409
+POST /api/bills/inquire 200 400 401 403 422 503
+POST /api/payments 202 400 401 403 409 422 429
+POST /api/payments/{reference}/refund-requests 200
+POST /api/support/accounts/{userId}/block 200 400 401 403 404
+POST /api/support/accounts/{userId}/unblock 200 400 401 403 404
+POST /api/support/discrepancies/{conflictKey}/resolution 200 400 401 403 404 409
+POST /api/support/kyc-requests/{id}/decision 200 400 401 403 404 409
+POST /api/support/refund-requests/{id}/approve 200
+POST /api/support/refund-requests/{id}/decline 200
+POST /api/wallets/topup/agent-cash 201 400 401 403 404 409 422
+POST /api/wallets/topup/card 201 400 401 403 409 422 503
+POST /api/webhooks/{billerCode} 200 400 401
+PUT /api/accounts/me/notification-preferences 200
+PUT /api/admin/billers/{biller} 200
+PUT /api/admin/billers/{biller}/services/{service} 200
+PUT /api/admin/configs/{ruleKey} 200
 PaymentResponse.agentId required ['null', 'string']
 PaymentResponse.businessDate required string
 PaymentResponse.channel required string
@@ -96,7 +125,61 @@ PaymentResponse.principal required string
 PaymentResponse.reference required string
 PaymentResponse.state required string
 PaymentResponse.total required string
-BillInquiryRequest.accountReference required string
-BillInquiryRequest.billerCode required string
-BillInquiryRequest.declaredPrincipal optional None
-BillInquiryRequest.serviceCode required string
+ProblemDetails.detail optional ['null', 'string']
+ProblemDetails.instance optional ['null', 'string']
+ProblemDetails.status optional ['null', 'integer', 'string']
+ProblemDetails.title optional ['null', 'string']
+ProblemDetails.type optional ['null', 'string']
+QUERY GET /api/admin/configs history
+QUERY GET /api/admin/reports/daily businessDate
+QUERY GET /api/admin/reports/ledger-integrity businessDate
+QUERY GET /api/audit/events correlationId
+QUERY GET /api/audit/events cursor
+QUERY GET /api/audit/events entityRef
+QUERY GET /api/audit/events entityType
+QUERY GET /api/audit/events fromUtc
+QUERY GET /api/audit/events limit
+QUERY GET /api/audit/events toUtc
+QUERY GET /api/payments cursor
+QUERY GET /api/payments pageSize
+QUERY GET /api/support/discrepancies status
+QUERY GET /api/support/refund-requests offset
+QUERY GET /api/wallets/me/ledger cursor
+QUERY GET /api/wallets/me/ledger limit
+QUERY GET /api/wallets/{walletId}/ledger cursor
+QUERY GET /api/wallets/{walletId}/ledger limit
+QUERY POST /api/admin/reconciliation/{billerCode} mode
+RefundDecision.evidence required string
+RefundDecision.fundingBasis required ['null', 'string']
+RefundRequest.reason required string
+ResolveDiscrepancyRequest.disposition required #/components/schemas/DiscrepancyResolutionDisposition
+ResolveDiscrepancyRequest.reason required string
+RunSettlementRequest.businessDate required string
+RunSettlementRequest.coveredFrom required string
+RunSettlementRequest.coveredUntil required string
+RunSettlementRequest.csvContent required string
+RunSettlementRequest.fileId required string
+RunSettlementRequest.isComplete required boolean
+RunSettlementRequest.principalControlTotal required ['number', 'string']
+RunSettlementRequest.rowCount required ['integer', 'string']
+RunSettlementRequest.schemaVersion required string
+RunSettlementRequest.sha256Digest required string
+SettlementRunSummary.appliedCount required ['integer', 'string']
+SettlementRunSummary.billerCode required string
+SettlementRunSummary.definitiveAbsenceCount required ['integer', 'string']
+SettlementRunSummary.discrepancyCount required ['integer', 'string']
+SettlementRunSummary.duplicateCount required ['integer', 'string']
+SettlementRunSummary.fileId required string
+SettlementRunSummary.missingLocalPaymentCount required ['integer', 'string']
+SettlementRunSummary.physicalRowCount required ['integer', 'string']
+SettlementRunSummary.runId required string
+SettlementRunSummary.sha256Digest required string
+SettlementRunSummary.uniquePaymentCount required ['integer', 'string']
+WalletLedgerPageResponse.availableBalance required string
+WalletLedgerPageResponse.currency required string
+WalletLedgerPageResponse.hasMore required boolean
+WalletLedgerPageResponse.heldBalance required string
+WalletLedgerPageResponse.items required array
+WalletLedgerPageResponse.limit required ['integer', 'string']
+WalletLedgerPageResponse.nextCursor required ['null', 'string']
+WalletLedgerPageResponse.walletId required string

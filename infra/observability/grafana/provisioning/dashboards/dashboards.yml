@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: PayLink Operations
+    orgId: 1
+    folder: PayLink
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards

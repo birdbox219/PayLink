@@ -1,0 +1,50 @@
+groups:
+  - name: paylink-operations
+    rules:
+      - alert: PayLinkApiDown
+        expr: up{job="paylink-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PayLink API metrics target is unreachable"
+
+      - alert: PayLinkLedgerVariance
+        expr: max(paylink_ledger_variance_findings) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Cairo ledger integrity check reported one or more findings"
+
+      - alert: PayLinkOutboxBacklog
+        expr: max(paylink_outbox_late) > 0 or max(paylink_outbox_oldest_age_seconds) > 180
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox publication backlog exceeds SLA"
+
+      - alert: PayLinkNotificationFailures
+        expr: max(paylink_notifications_undelivered) > 0 or max(paylink_notifications_late) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Notification delivery failures or overdue retries detected"
+
+      - alert: PayLinkNetCoOverdueBatch
+        expr: max(paylink_netco_overdue_batches) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Overdue NetCo settlement batch requires operator review"
+
+      - alert: PayLinkBillerFailureSpike
+        expr: sum(rate(paylink_biller_dispatch_total{outcome!="2xx"}[5m])) > 0.2
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated provider dispatch errors detected"

@@ -27,7 +27,7 @@ Run `docker compose ps` and wait for PostgreSQL to be healthy and the API to be 
 | [Liveness](http://127.0.0.1:8080/health/live) | `200 Healthy`: the API process responds, even independently of database readiness. |
 | [Readiness](http://127.0.0.1:8080/health/ready) or [its alias](http://127.0.0.1:8080/health) | `200 Healthy`: the API authenticated to PostgreSQL and executed `SELECT 1`. A failing check returns 503. |
 | [System info](http://127.0.0.1:8080/api/system/info) | JSON with `service: "PayLink API"`, phase and UTC timestamp. |
-| [OpenAPI](http://127.0.0.1:8080/openapi/v1.json) | JSON describing `GET /api/system/info`. Use this route for the current scaffold; `/swagger` UI is planned. |
+| [OpenAPI](http://127.0.0.1:8080/openapi/v1.json) | JSON describing the REST API and schemas; interactive UI at [Swagger](http://127.0.0.1:8080/swagger/index.html). |
 
 The API is published on loopback port 8080; the database stays inside Compose. The ElectroCo and AquaCo mock health endpoints are on loopback ports 5001 and 5002. The TopUpNet mock is available through the `topupnet` Compose profile with `TOPUPNET_SIGNING_SECRET` set; apply the inbox migration before testing callback intake. [PayLink.http](PayLink.http) includes catalog requests.
 
@@ -58,4 +58,4 @@ scripts/tunnel.ps1      # open http://127.0.0.1:8080/health from this workstatio
 
 `scripts/deploy.sh` is the macOS/Linux equivalent, and `scripts/tunnel.ps1 -Stop` closes the tunnel. See the [script reference](docs/remote-development.md#scripts) for the flags and what each step does.
 
-[GitHub Actions](.github/workflows/ci-cd.yml) checks .NET formatting, build, domain coverage and integration tests. It also builds and tests the browser client, checks the Compose deployment, verifies API contracts and runs the browser and restore suites. See [verification and operations](docs/release/readiness.md) for commands and outstanding release gates.
+[GitHub Actions](.github/workflows/ci-cd.yml) checks .NET formatting, build, domain coverage, integration tests, dependency/secret security scans, operational upgrade and rotation drills, and browser/accessibility/restore verification. See [verification and operations](docs/release/readiness.md) for commands, [compose.observability.yaml](compose.observability.yaml) for local Prometheus/Grafana/Loki/Alertmanager dashboards, and outstanding human release gates.

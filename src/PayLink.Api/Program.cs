@@ -3,10 +3,14 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using PayLink.Api.Auth;
 using PayLink.Api.Health;
 using PayLink.Api.Messaging;
 using PayLink.Api.Notifications;
+using PayLink.Api.Observability;
 using PayLink.Api.Payments;
 using PayLink.Application.Accounts;
 using PayLink.Application.BillerCatalog;
@@ -213,7 +217,10 @@ foreach (var (adapter, port) in new[] { ("ElectroCo", 5001), ("AquaCo", 5002), (
         client.BaseAddress = new Uri(builder.Configuration[$"Billers:{adapter}:BaseUrl"] ?? $"http://localhost:{port}/");
         client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("Billers:LiveTimeoutSeconds", 10));
     }).RemoveAllLoggers()
-      .AddHttpMessageHandler(services => new BillerDiagnostics(adapter, services.GetRequiredService<ILogger<BillerDiagnostics>>()));
+      .AddHttpMessageHandler(services => new BillerDiagnostics(
+          adapter,
+          services.GetRequiredService<ILogger<BillerDiagnostics>>(),
+          services.GetRequiredService<PayLinkTelemetry>()));
 }
 builder.Services.AddSingleton<IBillerAdapterFactory>(services =>
 {
@@ -260,6 +267,30 @@ builder.Services.AddHostedService<OperationsWorker>();
 builder.Services.AddSingleton(new NetCoSchedule(builder.Configuration.GetValue("NetCo:Cutoff", new TimeOnly(18, 0))));
 builder.Services.AddScoped<NetCoBatches>();
 builder.Services.AddScoped<INetCoBatchGuard, NetCoBatches>();
+var observabilityOptions = new ObservabilityOptions();
+builder.Configuration.GetSection(ObservabilityOptions.SectionName).Bind(observabilityOptions);
+builder.Services.AddSingleton(observabilityOptions);
+builder.Services.AddSingleton<PayLinkTelemetry>();
+builder.Services.AddHostedService<OperationalMetricsWorker>();
+var otel = builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService("PayLink.Api"))
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddMeter(PayLinkTelemetry.MeterName)
+        .AddMeter(MessagingMetrics.MeterName)
+        .AddPrometheusExporter())
+    .WithTracing(tracing =>
+    {
+        tracing
+            .AddSource(PayLinkTelemetry.ActivitySourceName)
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation();
+        if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+        {
+            tracing.AddOtlpExporter();
+        }
+    });
 var app = builder.Build();
 if (args.Contains("--provision-staff", StringComparer.Ordinal))
 {
@@ -280,6 +311,29 @@ if (args.Contains("--migrate", StringComparer.Ordinal))
     return;
 }
 
+// Propagate bounded correlation ID across logs, traces, and responses without touching auth headers.
+app.Use(async (context, next) =>
+{
+    var incoming = context.Request.Headers["X-Correlation-Id"].ToString().Trim();
+    if (!string.IsNullOrWhiteSpace(incoming)
+        && incoming.Length <= 64
+        && incoming.All(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or '.'))
+    {
+        context.TraceIdentifier = incoming;
+    }
+
+    context.Response.Headers["X-Correlation-Id"] = context.TraceIdentifier;
+    var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("PayLink.Correlation");
+    using (logger.BeginScope(new Dictionary<string, object?>
+    {
+        ["CorrelationId"] = context.TraceIdentifier,
+        ["TraceId"] = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? string.Empty
+    }))
+    {
+        await next(context);
+    }
+});
+
 // Financial data and authorization failures must not remain in browser or proxy caches.
 app.Use(async (context, next) =>
 {
@@ -295,4 +349,5 @@ app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "PayLink
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
 app.MapHealthChecks("/health");
+app.MapPrometheusScrapingEndpoint("/metrics");
 app.Run();

@@ -25,7 +25,18 @@ for attempt in {1..30}; do
   sleep 1
 done
 result=0
-k6 run --no-usage-report --summary-export="${PROFILE}-summary.json" tests/load/payments.js || result=$?
+if command -v k6 >/dev/null 2>&1; then
+  k6 run --no-usage-report --summary-export="${PROFILE}-summary.json" tests/load/payments.js || result=$?
+else
+  k6_work=$(mktemp -d)
+  cp "$INTENTS" "$k6_work/intents.json"
+  docker run --rm --network host --user "$(id -u):$(id -g)" \
+    -e PROFILE="$PROFILE" -e API_PORT="${API_PORT:-8080}" -e INTENTS=/work/intents.json \
+    -v "$k6_work:/work" -v "$PWD/tests/load:/load:ro" \
+    grafana/k6:1.0.0 run --no-usage-report --summary-export="/work/${PROFILE}-summary.json" /load/payments.js || result=$?
+  [ -f "$k6_work/${PROFILE}-summary.json" ] && cp "$k6_work/${PROFILE}-summary.json" "${PROFILE}-summary.json"
+  rm -rf -- "$k6_work"
+fi
 deadline=$((SECONDS + 60))
 while :; do
   counts=$("${sql[@]}" -c "SELECT count(*),count(distinct \"Reference\") FILTER (WHERE \"State\"='Completed') FROM payments")

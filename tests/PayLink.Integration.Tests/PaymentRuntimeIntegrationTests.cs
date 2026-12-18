@@ -457,6 +457,152 @@ public sealed partial class PaymentRuntimeIntegrationTests
         }
     }
 
+    [PostgresFact]
+    public async Task Ac11CrashAfterProviderCommitRecoversViaStatusCheckWithSingleCapture()
+    {
+        var userId = Guid.NewGuid();
+        var walletId = Guid.NewGuid();
+        await SeedFundedWalletAsync(userId, walletId, 1000.00m);
+
+        var gateway = new CrashAfterProviderCommitGateway();
+        using var app = CreateApp(
+            new Dictionary<string, string?>
+            {
+                ["Payments:EnableBackgroundWorker"] = "false",
+                ["Outbox:EnablePublisherWorker"] = "false",
+                ["RabbitMq:Enabled"] = "false"
+            },
+            services =>
+            {
+                services.RemoveAll<IBillerGatewayPort>();
+                services.AddSingleton<IBillerGatewayPort>(gateway);
+            });
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = Bearer(userId, "Customer");
+
+        var accountReference = $"METER-{Guid.NewGuid():N}"[..16];
+        using var inquire = await client.PostAsJsonAsync("/api/bills/inquire", new
+        {
+            billerCode = "electroco",
+            serviceCode = "electricity",
+            accountReference
+        });
+        Assert.Equal(HttpStatusCode.OK, inquire.StatusCode);
+        var quoteId = (await inquire.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("quoteId").GetString()!;
+
+        using var payReq = new HttpRequestMessage(HttpMethod.Post, "/api/payments")
+        {
+            Content = JsonContent.Create(new { quoteId, authorizedTotal = "352.50", currency = "EGP" })
+        };
+        payReq.Headers.Add("Idempotency-Key", $"ac11-crash-{Guid.NewGuid():N}");
+        using var payResp = await client.SendAsync(payReq);
+        Assert.Equal(HttpStatusCode.Accepted, payResp.StatusCode);
+        var payJson = await payResp.Content.ReadFromJsonAsync<JsonElement>();
+        var paymentRef = payJson.GetProperty("reference").GetString()!;
+
+        // 1. Dispatch commits at provider then loses connection/crashes before local completion -> Unknown (funds stay held)
+        using (var firstScope = app.Services.CreateScope())
+        {
+            var dispatch = firstScope.ServiceProvider.GetRequiredService<PaymentDispatchService>();
+            var stateAfterLoss = await dispatch.DispatchAsync(paymentRef);
+            Assert.Equal(PayLink.Domain.Payments.PaymentStateKind.Unknown, stateAfterLoss);
+            Assert.Equal(1, gateway.PayCalls);
+        }
+
+        var walletDuringUnknown = await client.GetFromJsonAsync<JsonElement>("/api/wallets/me");
+        Assert.Equal("647.50", walletDuringUnknown.GetProperty("availableBalance").GetString());
+        Assert.Equal("352.50", walletDuringUnknown.GetProperty("heldBalance").GetString());
+
+        // 2. Restarted worker runs status check -> provider reports Confirmed -> Completed once, never calls PayAsync twice
+        using (var recoveryScope = app.Services.CreateScope())
+        {
+            var dispatch = recoveryScope.ServiceProvider.GetRequiredService<PaymentDispatchService>();
+            var recovered = await dispatch.RunStatusCheckAsync(paymentRef, 1);
+            Assert.Equal(PayLink.Domain.Payments.PaymentStateKind.Completed, recovered);
+            // Replay a second status check race: must remain idempotent with zero second capture.
+            Assert.Equal(PayLink.Domain.Payments.PaymentStateKind.Completed, await dispatch.RunStatusCheckAsync(paymentRef, 2));
+            Assert.Equal(1, gateway.PayCalls);
+        }
+
+        var walletAfterRecovery = await client.GetFromJsonAsync<JsonElement>("/api/wallets/me");
+        Assert.Equal("647.50", walletAfterRecovery.GetProperty("availableBalance").GetString());
+        Assert.Equal("0.00", walletAfterRecovery.GetProperty("heldBalance").GetString());
+
+        await using var conn = new NpgsqlConnection(Environment.GetEnvironmentVariable("PAYLINK_TEST_DB_OWNER"));
+        await conn.OpenAsync();
+        await using var countCaptures = new NpgsqlCommand(
+            """SELECT COUNT(*) FROM journals WHERE "EventReference" = @ref;""", conn);
+        countCaptures.Parameters.AddWithValue("ref", $"CAP-{paymentRef}");
+        Assert.Equal(1L, Assert.IsType<long>(await countCaptures.ExecuteScalarAsync()));
+
+        var paymentAfter = await client.GetFromJsonAsync<JsonElement>($"/api/payments/{paymentRef}");
+        Assert.Equal("Completed", paymentAfter.GetProperty("state").GetString());
+        var businessDate = DateOnly.Parse(paymentAfter.GetProperty("businessDate").GetString()!, CultureInfo.InvariantCulture);
+
+        using (var auditScope = app.Services.CreateScope())
+        {
+            var integrity = auditScope.ServiceProvider.GetRequiredService<PayLink.Application.Accounts.ILedgerIntegrityJob>();
+            var report = await integrity.RunAsync(businessDate, CancellationToken.None);
+            Assert.DoesNotContain(report.Findings, f => f.Issue == "JournalImbalance");
+            Assert.DoesNotContain(report.Findings, f =>
+                (f.Issue is "NegativeBucket" or "HoldMismatch")
+                && string.Equals(f.Reference, walletId.ToString("D"), StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(report.Findings, f =>
+                f.Reference == $"HOLD-{paymentRef}"
+                || f.Reference == $"CAP-{paymentRef}"
+                || f.Reference == paymentRef);
+        }
+    }
+
+    [Fact]
+    public async Task ApiValidationAndPaginationContractsEnforceGuards()
+    {
+        using var app = CreateApp(new Dictionary<string, string?>
+        {
+            ["Payments:EnableBackgroundWorker"] = "false",
+            ["Outbox:EnablePublisherWorker"] = "false",
+            ["RabbitMq:Enabled"] = "false"
+        });
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = Bearer(Guid.NewGuid(), "Customer");
+
+        using var overPreciseInquiry = await client.PostAsJsonAsync("/api/bills/inquire", new
+        {
+            billerCode = "netco",
+            serviceCode = "internet",
+            accountReference = "NET-999",
+            declaredPrincipal = "10.001"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, overPreciseInquiry.StatusCode);
+
+        using var invalidPageSize = await client.GetAsync("/api/payments?pageSize=0");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidPageSize.StatusCode);
+
+        using var invalidLimit = await client.GetAsync("/api/wallets/me/ledger?limit=200");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidLimit.StatusCode);
+    }
+
+    private sealed class CrashAfterProviderCommitGateway : IBillerGatewayPort
+    {
+        public int PayCalls { get; private set; }
+        private string? committedRef;
+
+        public Task<BillerBillInquiry?> InquireAsync(string billerCode, string accountReference, CancellationToken cancellationToken = default) =>
+            Task.FromResult<BillerBillInquiry?>(new BillerBillInquiry($"INV-{accountReference}", "2026-12", 350.00m, "EGP"));
+
+        public Task<BillerDispatchOutcome> PayAsync(BillerPayInstruction instruction, CancellationToken cancellationToken = default)
+        {
+            PayCalls += 1;
+            committedRef = $"EC-{instruction.PaymentReference}";
+            throw new OperationCanceledException("Simulated timeout after remote provider committed.");
+        }
+
+        public Task<BillerDispatchOutcome> GetStatusAsync(string billerCode, string paymentReference, CancellationToken cancellationToken = default) =>
+            Task.FromResult(committedRef is not null
+                ? new BillerDispatchOutcome(BillerDispatchOutcomeKind.Confirmed, committedRef, null)
+                : BillerDispatchOutcome.Unknown);
+    }
+
     private sealed class StubPendingGateway : IBillerGatewayPort
     {
         public Task<BillerBillInquiry?> InquireAsync(string billerCode, string accountReference, CancellationToken cancellationToken = default) =>

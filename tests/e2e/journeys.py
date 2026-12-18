@@ -3,6 +3,7 @@ import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 
 base = ('https://localhost:8443/' if os.getenv('WEB_TLS') == '1' else
@@ -10,7 +11,24 @@ base = ('https://localhost:8443/' if os.getenv('WEB_TLS') == '1' else
 password = os.environ['FIXTURE_PASSWORD']
 axe = Path('clients/paylink/node_modules/axe-core/axe.min.js')
 errors = []
+console_errors = []
 violations = []
+
+
+def redact_text(text):
+    if not text:
+        return ''
+    sanitized = text.replace(password, '[REDACTED_SECRET]')
+    sanitized = re.sub(r'(?i)bearer\s+[A-Za-z0-9._-]+', 'Bearer [REDACTED]', sanitized)
+    sanitized = re.sub(r'paylink_(?:access|refresh)=[^;\s]+', 'paylink_cookie=[REDACTED]', sanitized)
+    sanitized = re.sub(r'\b01[0125]\d{8}\b', '01XXXXXXXXX', sanitized)
+    return sanitized[:240]
+
+
+def track_page(page, role):
+    page.on('pageerror', lambda error: errors.append(f'{role}:{error.name}'))
+    page.on('console', lambda msg: console_errors.append(f'{role}:{redact_text(msg.text)}')
+            if msg.type == 'error' else None)
 
 
 def submit(page, element):
@@ -45,7 +63,7 @@ def check_page(page, label):
 def login(browser, role, register=False):
     print('Checking', role, flush=True)
     page = browser.new_context(viewport=dict(width=360, height=860)).new_page()
-    page.on('pageerror', lambda error: errors.append(error.name))
+    track_page(page, role)
     page.set_default_timeout(15000)
     page.goto(base)
     if register:
@@ -100,9 +118,12 @@ def sale(page, retail=False):
         page.fill('#buyer-phone-' + channel, '01099999999')
     button = page.get_by_role('button', name=re.compile('Confirm & Pay'))
     expect(button).to_contain_text('127.50' if retail else '352.50')
-    button.click()
+    button.focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('dialog[open]')).to_have_count(1)
     page.keyboard.press('Escape')
     expect(page.locator('dialog[open]')).to_have_count(0)
+    expect(button).to_be_focused()
     keys = []
 
     def disconnect(route):
@@ -294,6 +315,8 @@ def run(browser):
     support.get_by_placeholder('PL-...').press('Enter')
     support.get_by_text(direct, exact=True).first.wait_for()
     check_page(support, 'Support')
+    tab(support, 'Discrepancies')
+    check_page(support, 'Support-Discrepancies')
     tab(support, 'Refund Queue')
     for reference in [direct, assisted]:
         support.locator('tr').filter(has_text=reference).get_by_text('Approve').click()
@@ -319,7 +342,9 @@ def run(browser):
     agent.get_by_text('Review adjustments').click()
     agent.get_by_text('Refund credited · 127.50 EGP', exact=True).wait_for()
     agent.get_by_text('Commission reversed from float · -1.00 EGP', exact=True).wait_for()
+    check_page(agent, 'Agent')
     admin_checks(admin)
+    check_page(admin, 'Admin')
     auditor = login(browser, 'Auditor')
     expect(auditor.get_by_role('tab')).to_have_count(1)
     submit(auditor, 'audit-entity-type')
@@ -361,6 +386,17 @@ def run(browser):
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         chromium = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM'))
-        run(chromium)
-        chromium.close()
-        print('All browser checks passed.')
+        try:
+            run(chromium)
+            print('All browser checks passed.')
+        except Exception as exc:
+            print('REDACTED DIAGNOSTICS error:', type(exc).__name__, redact_text(str(exc)), flush=True)
+            if errors:
+                print('REDACTED DIAGNOSTICS page_errors:', errors[-5:], flush=True)
+            if console_errors:
+                print('REDACTED DIAGNOSTICS console_errors:', console_errors[-5:], flush=True)
+            if violations:
+                print('REDACTED DIAGNOSTICS a11y_violations:', violations, flush=True)
+            raise
+        finally:
+            chromium.close()

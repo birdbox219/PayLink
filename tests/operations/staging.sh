@@ -47,6 +47,7 @@ ready() {
   return 1
 }
 ready
+python3 tests/operations/security-scan.py --base https://localhost:8443 --ca "$ca"
 export PYTHONUSERBASE="$(python3 -m site --user-base)"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
 export NODE_EXTRA_CA_CERTS="$ca" WEB_TLS=1
