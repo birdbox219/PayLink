@@ -115,8 +115,11 @@ export function SupportDiscrepancies({ request }: {
     <section className="support-console" aria-labelledby="discrepancies-heading">
       <header>
         <div>
-          <small>PAYLINK SUPPORT &amp; RECONCILIATION</small>
-          <h1 id="discrepancies-heading">Settlement Discrepancies</h1>
+          <small>RECONCILIATION QUEUE</small>
+          <h2 id="discrepancies-heading">Settlement Discrepancies</h2>
+          <p className="muted" style={{ margin: "0.25rem 0 0" }}>
+            Compare PayLink records with biller settlement files. Recording a resolution logs your decision without changing wallet balances.
+          </p>
         </div>
         <label>
           Filter Status
@@ -180,7 +183,7 @@ export function SupportDiscrepancies({ request }: {
 
       {selectedKey && (
         <form onSubmit={(e) => void resolveCase(e)}>
-          <h2>Resolve Case: {selectedKey}</h2>
+          <h3>Resolve Case: {selectedKey}</h3>
           <p>Note: Discrepancy resolution records evidence only and never modifies wallet balances or terminal payment states.</p>
           <label>
             Disposition

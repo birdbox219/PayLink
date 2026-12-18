@@ -428,22 +428,22 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
 
   return (
     <section className="card" aria-labelledby={titleId}>
-      <span className="eyebrow">{channel === "RetailAgent" ? "Walk-In Retail Bill Sale" : "Customer Bill Payment"}</span>
-      <h2 id={titleId}>{channel === "RetailAgent" ? "Sell Bill via Agent Float" : "Pay a Bill"}</h2>
+      <span className="eyebrow">{channel === "RetailAgent" ? "Walk-In Customer Sale" : "Bill Payment"}</span>
+      <h2 id={titleId}>{channel === "RetailAgent" ? "Pay a Bill for a Walk-In Buyer" : "Choose a Biller & Check Your Bill"}</h2>
 
       <nav className="step-nav" aria-label="Payment progress">
         <ol>
           <li className={`step-item${step > 1 ? " done" : ""}`} aria-current={step === 1 ? "step" : undefined}>
-            1. Choose Service
+            1. Pick Biller
           </li>
           <li className={`step-item${step > 2 ? " done" : ""}`} aria-current={step === 2 ? "step" : undefined}>
             2. Enter Details
           </li>
           <li className={`step-item${step > 3 ? " done" : ""}`} aria-current={step === 3 ? "step" : undefined}>
-            3. Review Quote
+            3. Review Price
           </li>
           <li className="step-item" aria-current={step === 4 ? "step" : undefined}>
-            4. Status & Receipt
+            4. Receipt
           </li>
         </ol>
       </nav>
@@ -475,7 +475,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
               >
                 {billers.map((biller) => (
                   <option key={biller.code} value={biller.code}>
-                    {biller.name} ({biller.code})
+                    {biller.name}
                   </option>
                 ))}
               </select>
@@ -490,7 +490,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
               >
                 {services.map((svc) => (
                   <option key={svc.code} value={svc.code}>
-                    {svc.definition.name} ({svc.definition.inquiryMode})
+                    {svc.definition.name}
                   </option>
                 ))}
               </select>
@@ -500,7 +500,12 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
           {currentService && (
             <>
               <div className="banner banner-info">
-                Mode: <strong>{currentService.definition.inquiryMode.toUpperCase()}</strong> · Allowed principal:{" "}
+                {currentService.definition.inquiryMode === "live"
+                  ? "Live bill lookup — we fetch your exact bill amount due from the provider."
+                  : currentService.definition.inquiryMode === "declared"
+                    ? "Custom amount — enter the amount you want to pay below."
+                    : "Daily batch biller — settled in the nightly provider file."}{" "}
+                Limit:{" "}
                 <span className="egp-amount">{formatEgp(currentService.definition.minimum)}</span> –{" "}
                 <span className="egp-amount">{formatEgp(currentService.definition.maximum)}</span>
               </div>
@@ -511,18 +516,19 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
                 const inputType = field.type === "phone" ? "tel" : "text";
                 const inputMode = field.type === "phone" ? "tel" : field.type === "decimal" ? "decimal" : "text";
                 const pattern = field.type === "decimal" ? "^\\d+(\\.\\d{1,2})?$" : undefined;
+                const displayField = field.name.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
 
                 return (
                   <div className="field" key={field.name}>
                     <label htmlFor={inputId}>
-                      {field.name.replace(/_/g, " ")} {field.required ? "*" : "(optional)"}
+                      {displayField} {field.required ? "*" : "(optional)"}
                     </label>
                     <span className="field-hint">
                       {field.type === "phone"
-                        ? "Egyptian mobile format, e.g. 01012345678"
+                        ? "Egyptian mobile number, e.g. 01012345678"
                         : field.type === "decimal"
-                          ? "EGP amount with up to 2 decimal places"
-                          : "Enter exact account or meter identifier (e.g. METER-001 or WATER-001)"}
+                          ? "Amount in EGP (up to 2 decimal places)"
+                          : "Enter the exact meter or account number (e.g. METER-001 or WATER-001)"}
                     </span>
                     <input
                       id={inputId}
@@ -541,7 +547,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
                       }
                     />
                     <span id={errorId} className="field-error">
-                      Please enter a valid {field.name.replace(/_/g, " ")}.
+                      Please enter a valid {displayField.toLowerCase()}.
                     </span>
                   </div>
                 );
@@ -549,9 +555,9 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
 
               {currentService.definition.inquiryMode !== "live" && (
                 <div className="field">
-                  <label htmlFor={`principal-${channel}`}>Declared Principal (EGP) *</label>
+                  <label htmlFor={`principal-${channel}`}>Payment Amount (EGP) *</label>
                   <span id={`principal-hint-${channel}`} className="field-hint">
-                    Between {currentService.definition.minimum} and {currentService.definition.maximum} EGP (max 2 decimals).
+                    Enter between {currentService.definition.minimum} and {currentService.definition.maximum} EGP (up to 2 decimal places).
                   </span>
                   <input
                     id={`principal-${channel}`}
@@ -573,7 +579,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
 
               <div className="button-row">
                 <button type="submit" className="btn btn-primary" disabled={inquiring}>
-                  {inquiring ? "Requesting Quote..." : "Inquire & Get Quote"}
+                  {inquiring ? "Checking bill..." : "Check Bill & Fee"}
                 </button>
               </div>
             </>
@@ -583,12 +589,10 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
 
       {quote && (
         <section className="card card-accent" style={{ marginTop: "1.25rem" }} aria-labelledby={`quote-h-${channel}`}>
-          <span className="eyebrow">Server-Authoritative Quote</span>
-          <h3 id={`quote-h-${channel}`}>Review Amounts Before Holding Funds</h3>
+          <span className="eyebrow">Price Summary</span>
+          <h3 id={`quote-h-${channel}`}>Review Your Total Before Paying</h3>
 
           <dl className="dl-grid">
-            <dt>Quote ID</dt>
-            <dd className="mono">{quote.quoteId}</dd>
             <dt>Account / Meter</dt>
             <dd>{quote.accountReference}</dd>
             {quote.invoiceId && (
@@ -599,32 +603,40 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
                 </dd>
               </>
             )}
-            <dt>Principal (P)</dt>
+            <dt>Bill Amount</dt>
             <dd className="egp-amount">{formatEgp(quote.principal, quote.currency)}</dd>
-            <dt>Service Fee (F)</dt>
+            <dt>Service Fee</dt>
             <dd className="egp-amount">{formatEgp(quote.fee, quote.currency)}</dd>
-            <dt>Total to Hold (T)</dt>
+            <dt>Total to Pay</dt>
             <dd className="egp-amount">{formatEgp(quote.total, quote.currency)}</dd>
             {channel === "RetailAgent" && (
               <>
-                <dt>Agent Commission (C)</dt>
+                <dt>Your Commission</dt>
                 <dd className="egp-amount">{formatEgp(quote.commission, quote.currency)}</dd>
               </>
             )}
-            {quote.unverified && <><dt>Verification</dt><dd>Unverified amount. Funds stay held until batch settlement.</dd></>}
-            <dt>Quote Expires In</dt>
+            {quote.unverified && <><dt>Verification</dt><dd>Daily batch payment. Funds stay reserved until nightly settlement.</dd></>}
+            <dt>Quote Valid For</dt>
             <dd>
               <strong>{countdown?.label}</strong>
             </dd>
-            <dt>Persisted Idempotency Key</dt>
-            <dd className="mono">{idempotencyKey}</dd>
           </dl>
+
+          <details style={{ marginTop: "0.75rem" }}>
+            <summary className="muted">Technical reference</summary>
+            <dl className="dl-grid" style={{ marginTop: "0.5rem" }}>
+              <dt>Quote ID</dt>
+              <dd className="mono">{quote.quoteId}</dd>
+              <dt>Idempotency Key</dt>
+              <dd className="mono">{idempotencyKey}</dd>
+            </dl>
+          </details>
 
           {channel === "RetailAgent" && (
             <div className="field" style={{ marginTop: "0.9rem" }}>
               <label htmlFor={`buyer-phone-${channel}`}>Walk-In Buyer Mobile Phone *</label>
               <span className="field-hint">
-                Required for retail SMS receipt delivery (separate from agent cash-in).
+                We send the buyer&apos;s SMS receipt to this number. Your agent float pays the bill.
               </span>
               <input
                 id={`buyer-phone-${channel}`}
@@ -668,11 +680,11 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
           {activePayment.externalReference && <p>Biller reference <strong className="mono">{activePayment.externalReference}</strong></p>}
 
           <dl className="dl-grid">
-            <dt>Principal</dt>
+            <dt>Bill Amount</dt>
             <dd className="egp-amount">{formatEgp(activePayment.principal, activePayment.currency)}</dd>
-            <dt>Fee</dt>
+            <dt>Service Fee</dt>
             <dd className="egp-amount">{formatEgp(activePayment.fee, activePayment.currency)}</dd>
-            <dt>Total</dt>
+            <dt>Total Paid</dt>
             <dd className="egp-amount">{formatEgp(activePayment.total, activePayment.currency)}</dd>
             {activePayment.channel === "RetailAgent" && (
               <>
@@ -680,7 +692,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
                 <dd className="egp-amount">{formatEgp(activePayment.commission, activePayment.currency)}</dd>
               </>
             )}
-            <dt>Cairo Business Date</dt>
+            <dt>Business Date</dt>
             <dd>{activePayment.businessDate}</dd>
           </dl>
 
@@ -696,10 +708,13 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
 
           {activePayment.state === "Completed" && (
             <div style={{ marginTop: "1.25rem", borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
-              <h4>Post-Completion Refund / Dispute (US-24)</h4>
+              <h4>Request a Refund</h4>
+              <p className="muted">
+                If the biller did not apply your payment, explain what happened and Support will review your request.
+              </p>
               <form className="form-stack" onSubmit={(e) => void handleRefundRequest(e)}>
                 <div className="field">
-                  <label htmlFor={`refund-reason-${channel}`}>Dispute / Refund Reason</label>
+                  <label htmlFor={`refund-reason-${channel}`}>Refund Reason</label>
                   <textarea
                     id={`refund-reason-${channel}`}
                     rows={2}
@@ -707,7 +722,7 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
                     required
                     value={refundReason}
                     onChange={(e) => setRefundReason(e.target.value)}
-                    placeholder="Explain why a full compensating refund is requested..."
+                    placeholder="Describe what went wrong (e.g. recharge did not arrive)..."
                   />
                 </div>
                 <div className="button-row">
@@ -770,12 +785,12 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
       >
         {quote && (
           <p>
-            Authorize holding <strong className="egp-amount">{formatEgp(quote.total, quote.currency)}</strong> (Principal{" "}
-            {formatEgp(quote.principal, quote.currency)} + Fee {formatEgp(quote.fee, quote.currency)}) for{" "}
+            Pay <strong className="egp-amount">{formatEgp(quote.total, quote.currency)}</strong> (
+            {formatEgp(quote.principal, quote.currency)} bill + {formatEgp(quote.fee, quote.currency)} fee) for{" "}
             <strong>
-              {quote.billerCode}/{quote.serviceCode}
+              {billers.find((b) => b.code === quote.billerCode)?.name ?? quote.billerCode}
             </strong>{" "}
-            account <strong>{quote.accountReference}</strong>?
+            account <strong>{quote.accountReference}</strong>? Your funds will be held until the biller confirms.
           </p>
         )}
       </ConfirmDialog>

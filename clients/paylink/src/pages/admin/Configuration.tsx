@@ -71,8 +71,26 @@ export function Configuration() {
     }
   }
 
+  const ruleDescriptions: Record<string, string> = {
+    "fees.electricity": "Service fee charged for electricity bills.",
+    "fees.water": "Service fee charged for water bills.",
+    "fees.mobile": "Percentage fee and minimum fee floor for mobile top-ups.",
+    "fees.internet": "Tiered fee thresholds for internet bills.",
+    "limits": "Single-payment min/max, Basic & Verified daily limits, and fraud velocity lockouts.",
+    "commission": "Share of the service fee paid to agents on walk-in sales.",
+    "promotions": "Scheduled zero-fee promotional windows by biller (UTC).",
+  };
+
+  function formatFieldLabel(field: string): string {
+    if (field === "rate") return "Rate (decimal, e.g. 0.015 = 1.5%)";
+    if (field === "velocityLimit") return "Max Payments per Window";
+    const spaced = field.replace(/[A-Z]/g, " $&").replace(/^[a-z]/, (c) => c.toUpperCase());
+    return /Seconds$/.test(field) ? `${spaced.replace(/ Seconds$/, "")} (seconds)` : `${spaced} (EGP)`;
+  }
+
   return <section className="card">
-    <h2>Pricing and limits</h2>
+    <h2>Pricing, Fees &amp; Limits</h2>
+    <p className="muted">Update fees, daily spending limits, agent commission, or promotional zero-fee windows without redeploying.</p>
     <div className="field">
       <label>Rule
         <select aria-label="Rule" disabled={busy} value={active?.ruleKey ?? ""} onChange={event => {
@@ -83,6 +101,7 @@ export function Configuration() {
           {[...new Set(rules.map(row => row.ruleKey))].map(id => <option key={id}>{id}</option>)}
         </select>
       </label>
+      {active && <span className="field-hint">{ruleDescriptions[active.ruleKey] ?? "Configure active rule parameters."}</span>}
       <button className="btn btn-secondary" disabled={busy} onClick={reload}>Reload versions</button>
     </div>
     {error && <p role="alert">{error}</p>}
@@ -92,12 +111,11 @@ export function Configuration() {
         <h3>Active version {active.version}</h3>
         {Object.entries(active.value).map(([field, value]) => Array.isArray(value)
           ? <Windows key={field} initial={value} billers={billers} />
-          : <label className="field" key={field}>{field.replace(/[A-Z]/g, " $&")}
-            {field === "rate" ? " (fraction of 1)" : /Seconds|velocityLimit/.test(field) ? "" : " (EGP)"}
+          : <label className="field" key={field}>{formatFieldLabel(field)}
             <input name={field} type="number" required min="0" defaultValue={value}
               step={field === "rate" ? "any" : /Seconds|velocityLimit/.test(field) ? "1" : "0.01"} />
           </label>)}
-        <label className="field">Reason for change<input name="reason" required maxLength={500} /></label>
+        <label className="field">Reason for change<input name="reason" required maxLength={500} placeholder="Why are you changing this rule?" /></label>
         <button className="btn btn-primary" disabled={busy}>Save new version</button>
       </form>
       <h3>Version history</h3>

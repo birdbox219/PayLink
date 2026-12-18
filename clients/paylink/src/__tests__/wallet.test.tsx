@@ -142,7 +142,7 @@ describe("WalletPage", () => {
     expect(await screen.findByText("PL-000")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Amount (EGP)"), "200.00");
-    await user.click(screen.getByRole("button", { name: "Fund Wallet via Card" }));
+    await user.click(screen.getByRole("button", { name: "Add Money to Wallet" }));
 
     await waitFor(() => {
       expect(topUpIdemKey).toBeTruthy();

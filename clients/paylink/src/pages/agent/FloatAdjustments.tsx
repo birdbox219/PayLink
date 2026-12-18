@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { apiJson } from "../../lib/apiClient";
-import { formatEgp } from "../../lib/money";
+import { formatEgp, formatTimestamp } from "../../lib/money";
 import type { LedgerPostingResponse, WalletLedgerPageResponse } from "../../lib/types";
 
 function adjustmentLabel(row: LedgerPostingResponse) {
@@ -44,7 +44,7 @@ export function FloatAdjustments() {
       {lines.map(line => <li key={line.id}>
         <strong>{adjustmentLabel(line)} · {formatEgp(line.signedAmount, line.currency)}</strong>
         <div className="mono">{line.reference}</div>
-        <time dateTime={line.timestamp}>{line.timestamp}</time>
+        <time dateTime={line.timestamp}>{formatTimestamp(line.timestamp)}</time>
       </li>)}
     </ul>}
     {cursor && <button className="btn btn-secondary" disabled={busy} onClick={() => void load(cursor)}>

@@ -5,7 +5,7 @@ import { SupportDiscrepancies } from "../../features/support/SupportDiscrepancie
 import { SupportPaymentTimeline } from "../../features/support/SupportPaymentTimeline";
 import { apiJson, authenticatedRequest } from "../../lib/apiClient";
 import { clearPendingKey, getOrCreatePendingKey } from "../../lib/idempotency";
-import { formatEgp } from "../../lib/money";
+import { formatEgp, formatTimestamp } from "../../lib/money";
 import type {
   AccountRestrictionView,
   AuthSession,
@@ -225,10 +225,10 @@ export function SupportPage({ session }: { session: AuthSession }) {
   return (
     <div>
       <header className="page-hero">
-        <span className="eyebrow">Operations &amp; Resolution</span>
-        <h1>Support Operations Center</h1>
+        <span className="eyebrow">Support Desk</span>
+        <h1>Customer Support &amp; Operations</h1>
         <p className="muted">
-          Inspect payment timelines, resolve settlement discrepancies, review KYC upgrades, approve/decline full refunds, and manage manual account blocks.
+          Look up any payment, resolve settlement mismatches, review identity upgrades, handle refund requests, and manage account blocks.
         </p>
       </header>
 
@@ -272,37 +272,37 @@ export function SupportPage({ session }: { session: AuthSession }) {
         <section className="card" aria-labelledby="kyc-queue-h">
           <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
             <h2 id="kyc-queue-h" style={{ margin: 0 }}>
-              Pending KYC Upgrade Requests
+              Pending Identity Upgrades (KYC)
             </h2>
             <button type="button" className="btn" onClick={() => void loadKycQueue()}>
               Refresh
             </button>
           </div>
           {kycRequests.length === 0 ? (
-            <p className="muted">No pending KYC upgrade requests.</p>
+            <p className="muted">No pending identity upgrade requests.</p>
           ) : (
             <div className="table-wrapper" tabIndex={0} role="region" aria-label="Pending KYC requests">
               <table>
                 <thead>
                   <tr>
-                    <th scope="col">Subject</th>
+                    <th scope="col">Customer</th>
                     <th scope="col">Current Tier</th>
-                    <th scope="col">Evidence Ref</th>
-                    <th scope="col">Decision Reason</th>
+                    <th scope="col">National ID / Ref</th>
+                    <th scope="col">Note (required to decline)</th>
                     <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {kycRequests.map((req) => (
                     <tr key={req.id}>
-                      <td data-label="Subject">
+                      <td data-label="Customer">
                         {req.subjectName} (<span className="mono">{req.subjectUserId}</span>)
                       </td>
                       <td data-label="Current Tier">{req.currentKycTier}</td>
-                      <td data-label="Evidence Ref" className="mono">
+                      <td data-label="National ID / Ref" className="mono">
                         {req.evidenceReference}
                       </td>
-                      <td data-label="Decision Reason">
+                      <td data-label="Note">
                         <input
                           type="text"
                           aria-label={`Decision reason for ${req.subjectName}`}
@@ -344,7 +344,7 @@ export function SupportPage({ session }: { session: AuthSession }) {
         <section className="card" aria-labelledby="refund-queue-h">
           <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
             <h2 id="refund-queue-h" style={{ margin: 0 }}>
-              Pending Refund Disputes (US-24)
+              Pending Refund Requests
             </h2>
             <div className="button-row">
               <button
@@ -430,7 +430,10 @@ export function SupportPage({ session }: { session: AuthSession }) {
 
       {tab === "restrictions" && isSupport && (
         <section className="card" aria-labelledby="restrictions-h">
-          <h2 id="restrictions-h">Account Restrictions &amp; Manual Blocks</h2>
+          <h2 id="restrictions-h">Account Blocks &amp; Restrictions</h2>
+          <p className="muted">
+            Paste a user&apos;s ID (from KYC Queue or Audit Events) to check or update spending blocks.
+          </p>
           <form className="form-stack" onSubmit={(e) => void handleLookupRestrictions(e)}>
             <div className="field">
               <label htmlFor="restriction-user-id">User ID (UUID)</label>
@@ -479,8 +482,8 @@ export function SupportPage({ session }: { session: AuthSession }) {
                         <tr key={r.id}>
                           <td data-label="Kind">{r.kind}</td>
                           <td data-label="Reason">{r.reason}</td>
-                          <td data-label="Created UTC">{r.createdAtUtc}</td>
-                          <td data-label="Expires UTC">{r.expiresAtUtc ?? "Indefinite"}</td>
+                          <td data-label="Created UTC">{formatTimestamp(r.createdAtUtc)}</td>
+                          <td data-label="Expires UTC">{r.expiresAtUtc ? formatTimestamp(r.expiresAtUtc) : "Indefinite"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -575,8 +578,8 @@ export function SupportPage({ session }: { session: AuthSession }) {
                   value={fundingBasis}
                   onChange={(e) => setFundingBasis(e.target.value as "BillerReversal" | "PayLinkRedress")}
                 >
-                  <option value="BillerReversal">BillerReversal</option>
-                  <option value="PayLinkRedress">PayLinkRedress</option>
+                  <option value="BillerReversal">Biller Reversal (provider refunded)</option>
+                  <option value="PayLinkRedress">PayLink Redress (company covered)</option>
                 </select>
               </div>
             )}

@@ -13,28 +13,28 @@ export function describePaymentState(state: string): PaymentStatePresentation {
       return {
         label: "Processing — funds held",
         tone: "held",
-        detail: "Your funds are reserved (held) while the payment is queued for biller dispatch.",
+        detail: "The payment amount is reserved while we send your payment to the biller.",
         isTerminal: false,
       };
     case "SentToBiller":
       return {
         label: "Processing — funds held",
         tone: "held",
-        detail: "Sent to the biller. Funds remain held until the biller confirms or refuses.",
+        detail: "Sent to the biller. Your funds stay reserved until they confirm or decline.",
         isTerminal: false,
       };
     case "Unknown":
       return {
         label: "Processing — funds held",
         tone: "held",
-        detail: "Awaiting final biller confirmation. Funds remain safely held during verification checks.",
+        detail: "Waiting for the biller's final confirmation. Your money stays safely reserved while we check.",
         isTerminal: false,
       };
     case "Completed":
       return {
         label: "Paid",
         tone: "paid",
-        detail: "Payment confirmed by the biller and settled from held funds.",
+        detail: "Confirmed by the biller and paid.",
         isTerminal: true,
       };
     case "Failed":
@@ -42,21 +42,21 @@ export function describePaymentState(state: string): PaymentStatePresentation {
       return {
         label: "Refused — funds returned",
         tone: "refused",
-        detail: "Biller refused the transaction. All reserved funds have been returned to Available balance.",
+        detail: "The biller could not accept this payment, so all reserved money was returned to your Available Balance.",
         isTerminal: state === "Refunded",
       };
     case "Rejected":
       return {
         label: "Declined — no funds held",
         tone: "rejected",
-        detail: "Declined before reserving funds. Your Available balance was not debited.",
+        detail: "Payment could not start (for example, insufficient balance or limit reached). No money was taken.",
         isTerminal: true,
       };
     default:
       return {
         label: state || "Initiated",
         tone: "neutral",
-        detail: "Payment initialized.",
+        detail: "Payment started.",
         isTerminal: false,
       };
   }

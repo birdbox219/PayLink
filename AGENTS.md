@@ -1,11 +1,12 @@
 # Working on PayLink
 
-**Current checkout:** `PayLink.slnx` contains the API, domain library and xUnit domain tests. [CI](.github/workflows/ci-cd.yml) builds/tests the solution and smoke-tests Compose on hosted Linux. Migrations, mock billers and integration test projects in the [solution guide](docs/project-structure-and-solution.md) remain planned.
+**Current checkout:** `PayLink.slnx` contains `PayLink.Domain`, `PayLink.Application`, `PayLink.Infrastructure` (EF Core PostgreSQL 17 migrations), `PayLink.Api`, `PayLink.MockBillerHost` (ElectroCo v1/v2, AquaCo XML, TopUpNet async), `PayLink.Domain.Tests`, and `PayLink.Integration.Tests`. The repository also includes the React/TypeScript client (`clients/paylink/` + Vitest), Playwright E2E/contract suites (`tests/e2e/`), k6 load suite (`tests/load/`), operational/security/upgrade drills (`tests/operations/`), and an OpenTelemetry/Prometheus/Grafana/Loki overlay (`compose.observability.yaml`). [CI](.github/workflows/ci-cd.yml) enforces formatting, Release build, zero-skip domain + Postgres integration tests (>70% domain coverage gate), frontend build/tests, secret/dependency scans, Docker/Playwright/contract verification, and operational rehearsals (`upgrade.sh`, `rotate-secrets.sh`, `crash-window.sh`, `faults.sh`).
 
 ## Working here
 
 - Compose may run on a contributor's workstation or a separate host. Do not assume a host OS, hypervisor, SSH alias or shared path; the PostgreSQL initialization file must be present on the Docker host.
-- Keep Git local unless explicitly asked to configure a remote or push; the GitHub release plan is not authorization to publish.
+- Use `python3 scripts/seed-demo.py` to seed the 6 synthetic `@example.org` local/dev mock accounts for manual testing; never commit real credentials, `.env`, `.env.*` (except `.example`), or `.paylink.env`.
+- Keep Git local unless explicitly asked to configure a remote or push; never tag or publish a GitHub release without explicit authorization, and keep human UAT records in [results.csv](docs/release/results.csv) honestly `Pending` until executed by real participants.
 - The [SRS](docs/requirements.md) owns business rules. Preserve `US-*` and `HC-*` IDs when revising them; update the corresponding `.puml` sources using the [diagram-to-requirement index](docs/design/README.md). Check changed links and render changed diagrams with PlantUML.
 
 ## Payment rules easy to get wrong (SRS §§2–3)

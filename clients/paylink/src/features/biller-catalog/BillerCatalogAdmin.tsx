@@ -116,7 +116,7 @@ export function BillerCatalogAdmin({ request }: {
 
   return <section className="catalog-console" aria-label="Biller catalog administration">
     <header>
-      <div><small>PAYLINK / OPERATIONS</small><h1>Biller catalog</h1></div>
+      <div><small>CATALOG MANAGEMENT</small><h2>Biller catalog</h2></div>
       <button type="button" onClick={reload} disabled={saving || loading}>Reload catalog</button>
     </header>
     {error && <p role="alert">{error}</p>}
@@ -138,25 +138,33 @@ export function BillerCatalogAdmin({ request }: {
         })}>
           <fieldset disabled={saving || loading}>
             <legend>{biller.version ? "Edit biller" : "New biller"}</legend>
-            <label>Code<input required pattern="[a-z0-9-]+" maxLength={64} readOnly={!!biller.version}
-              value={biller.code} onChange={(event) => setBiller({ ...biller, code: event.target.value })} /></label>
-            <label>Name<input required maxLength={120} value={biller.name}
-              onChange={(event) => setBiller({ ...biller, name: event.target.value })} /></label>
-            <label>Registered adapter<input required readOnly={!!biller.version} value={biller.adapter}
-              onChange={(event) => setBiller({ ...biller, adapter: event.target.value })} /></label>
+            <label>Code
+              <small className="field-hint">Lowercase letters, numbers, and hyphens (e.g. electroco)</small>
+              <input required pattern="[a-z0-9-]+" maxLength={64} readOnly={!!biller.version}
+                value={biller.code} onChange={(event) => setBiller({ ...biller, code: event.target.value })} /></label>
+            <label>Name
+              <small className="field-hint">Display name shown to customers and agents</small>
+              <input required maxLength={120} value={biller.name}
+                onChange={(event) => setBiller({ ...biller, name: event.target.value })} /></label>
+            <label>Registered adapter
+              <small className="field-hint">Must match a backend integration adapter: ElectroCo, AquaCo, TopUpNet, or NetCo</small>
+              <input required readOnly={!!biller.version} value={biller.adapter}
+                onChange={(event) => setBiller({ ...biller, adapter: event.target.value })} /></label>
             <label><input type="checkbox" checked={biller.active}
-              onChange={(event) => setBiller({ ...biller, active: event.target.checked })} /> Active</label>
+              onChange={(event) => setBiller({ ...biller, active: event.target.checked })} /> Active (visible for new payments)</label>
             <button type="submit">Save biller</button>
           </fieldset>
         </form>
         {billerCode && <>
-          <label>Service<select value={service.version ? service.code : ""} disabled={saving}
-            onChange={(event) => setService(services.find((item) => item.code === event.target.value) ?? blankService)}>
-            <option value="">New service</option>
-            {services.map((item) => <option key={item.code} value={item.code}>
-              {item.definition.name}{item.definition.active ? "" : " (disabled)"}
-            </option>)}
-          </select></label>
+          <label>Service
+            <small className="field-hint">Select a service to edit, or choose &quot;New service&quot; to add one.</small>
+            <select value={service.version ? service.code : ""} disabled={saving}
+              onChange={(event) => setService(services.find((item) => item.code === event.target.value) ?? blankService)}>
+              <option value="">New service</option>
+              {services.map((item) => <option key={item.code} value={item.code}>
+                {item.definition.name}{item.definition.active ? "" : " (disabled)"}
+              </option>)}
+            </select></label>
           <form onSubmit={(event) => save(event, `${path}/${encodeURIComponent(billerCode)}/services`, service, (saved) => {
             setService(saved);
             setServices((rows) => [...rows.filter((row) => row.code !== saved.code), saved]);
@@ -169,15 +177,18 @@ export function BillerCatalogAdmin({ request }: {
                 onChange={(event) => updateDefinition({ name: event.target.value })} /></label>
               <label>Inquiry mode<select value={service.definition.inquiryMode}
                 onChange={(event) => updateDefinition({ inquiryMode: event.target.value as Definition["inquiryMode"] })}>
-                <option value="live">Live</option><option value="declared">Declared</option><option value="batch">Batch</option>
+                <option value="live">Live (fetch exact bill from provider)</option>
+                <option value="declared">Declared (customer enters amount)</option>
+                <option value="batch">Batch (daily settlement file)</option>
               </select></label>
               <label>Minimum EGP<input required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" value={service.definition.minimum}
                 onChange={(event) => updateDefinition({ minimum: event.target.value })} /></label>
               <label>Maximum EGP<input required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" value={service.definition.maximum}
                 onChange={(event) => updateDefinition({ maximum: event.target.value })} /></label>
               <label><input type="checkbox" checked={service.definition.active}
-                onChange={(event) => updateDefinition({ active: event.target.checked })} /> Active</label>
-              <h2>Required inputs</h2>
+                onChange={(event) => updateDefinition({ active: event.target.checked })} /> Active (available to customers)</label>
+              <h3>Required inputs</h3>
+              <p className="field-hint">Define customer inputs shown on the Pay Bill form (letters, numbers, and underscores, e.g. meter_number).</p>
               {service.definition.fields.map((field, index) => {
                 const update = (change: Partial<InputField>) => updateDefinition({
                   fields: service.definition.fields.map((item, position) => position === index ? { ...item, ...change } : item),

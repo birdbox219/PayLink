@@ -158,14 +158,14 @@ describe("AgentPage", () => {
     // 1. Cash-In
     await user.type(screen.getByLabelText("Customer Mobile Phone"), "01099887766");
     await user.type(screen.getByLabelText("Cash-In Amount (EGP)"), "150.00");
-    await user.click(screen.getByRole("button", { name: "Transfer Cash-In" }));
+    await user.click(screen.getByRole("button", { name: "Send Cash-In" }));
     await user.click(screen.getByRole("button", { name: "Send 150.00 EGP" }));
     await waitFor(() => expect(hitCashIn).toBe(true));
 
     // 2. Switch to Walk-In Bill-Sale
-    await user.click(screen.getByRole("tab", { name: /Agent Bill-Sale/i }));
+    await user.click(screen.getByRole("tab", { name: /Walk-In Buyer/i }));
     await user.type(await screen.findByLabelText(/meter/i), "METER-001");
-    await user.click(screen.getByRole("button", { name: "Inquire & Get Quote" }));
+    await user.click(screen.getByRole("button", { name: "Check Bill & Fee" }));
 
     expect(await screen.findByText("1.00 EGP")).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Walk-In Buyer Mobile Phone/i), "01122334455");

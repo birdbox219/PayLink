@@ -137,10 +137,12 @@ export function AdminPage({ session }: { session: AuthSession }) {
   return (
     <div>
       <header className="page-hero">
-        <span className="eyebrow">Administration &amp; Governance</span>
-        <h1>Admin &amp; Audit Console</h1>
+        <span className="eyebrow">{isAdmin ? "Administration" : "Read-Only Audit"}</span>
+        <h1>{isAdmin ? "Admin Dashboard" : "Audit Log Viewer"}</h1>
         <p className="muted">
-          Manage versioned biller catalog definitions (If-Match optimistic concurrency), provision retail agents, verify Cairo ledger integrity, and inspect immutable audit logs.
+          {isAdmin
+            ? "Manage billers and services, create retail agents, update fees and limits, run daily finance reports, and check ledger integrity."
+            : "Search and inspect every financial posting and administrative change in PayLink."}
         </p>
       </header>
 
@@ -182,20 +184,23 @@ export function AdminPage({ session }: { session: AuthSession }) {
 
       {tab === "agents" && isAdmin && (
         <section className="card" aria-labelledby="provision-agent-h">
-          <h2 id="provision-agent-h">Provision Retail Agent</h2>
+          <h2 id="provision-agent-h">Create Retail Agent</h2>
+          <p className="muted">
+            Creates a verified shop agent account with its own EGP float wallet for cash-ins and walk-in bill sales.
+          </p>
           <form className="form-stack" onSubmit={(e) => void handleProvisionAgent(e)}>
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="ag-name">Agent Name</label>
-                <input id="ag-name" type="text" required value={agentName} onChange={(e) => setAgentName(e.target.value)} />
+                <input id="ag-name" type="text" required placeholder="e.g. Ahmed Shop" value={agentName} onChange={(e) => setAgentName(e.target.value)} />
               </div>
               <div className="field">
                 <label htmlFor="ag-email">Agent Email</label>
-                <input id="ag-email" type="email" required value={agentEmail} onChange={(e) => setAgentEmail(e.target.value)} />
+                <input id="ag-email" type="email" required placeholder="e.g. shop@example.org" value={agentEmail} onChange={(e) => setAgentEmail(e.target.value)} />
               </div>
               <div className="field">
                 <label htmlFor="ag-phone">Egyptian Mobile</label>
-                <input id="ag-phone" type="tel" required value={agentPhone} onChange={(e) => setAgentPhone(e.target.value)} />
+                <input id="ag-phone" type="tel" required placeholder="01012345678" value={agentPhone} onChange={(e) => setAgentPhone(e.target.value)} />
               </div>
               <div className="field">
                 <label htmlFor="ag-pw">Initial Password (8+ chars)</label>
@@ -204,7 +209,7 @@ export function AdminPage({ session }: { session: AuthSession }) {
             </div>
             <div className="button-row">
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? "Provisioning..." : "Provision Agent"}
+                {busy ? "Creating..." : "Create Agent"}
               </button>
             </div>
           </form>
@@ -220,7 +225,10 @@ export function AdminPage({ session }: { session: AuthSession }) {
 
       {tab === "integrity" && isAdmin && (
         <section className="card" aria-labelledby="integrity-h">
-          <h2 id="integrity-h">Cairo Business Date Ledger Integrity (US-31)</h2>
+          <h2 id="integrity-h">Daily Ledger Integrity Check</h2>
+          <p className="muted">
+            Checks that every journal balances to zero, no wallet balance is negative, and held balances match active pending payments.
+          </p>
           <form className="form-stack" onSubmit={(e) => void handleIntegrityCheck(e)}>
             <div className="field" style={{ maxWidth: "18rem" }}>
               <label htmlFor="cairo-date">Cairo Business Date</label>
@@ -273,7 +281,10 @@ export function AdminPage({ session }: { session: AuthSession }) {
 
       {tab === "audit" && (
         <section className="card" aria-labelledby="audit-h">
-          <h2 id="audit-h">Immutable Audit Events (US-23)</h2>
+          <h2 id="audit-h">Audit Log</h2>
+          <p className="muted">
+            Filter by entity type (for example Payment or Wallet), reference (PL-...), correlation ID, or UTC time window.
+          </p>
           <form
             className="form-stack"
             onChange={() => {

@@ -153,7 +153,9 @@ export function AppShell({ currentPage, requiredRoles, children }: AppShellProps
                   <>
                     <li>
                       <span className="nav-user-meta">
-                        {session.role} · {session.kycTier}
+                        {session.role === "Customer" || session.role === "Agent"
+                          ? `${session.role} · ${session.kycTier}`
+                          : session.role}
                       </span>
                     </li>
                     <li>
@@ -202,8 +204,8 @@ export function AppShell({ currentPage, requiredRoles, children }: AppShellProps
 
         <footer className="site-footer">
           <div className="footer-inner">
-            <span>PayLink EGP Payments Platform · Multi-Page Client</span>
-            <span>All monetary amounts are server-authoritative in EGP.</span>
+            <span>PayLink · Bill Payments &amp; Digital Wallet</span>
+            <span>All balances, fees, and receipts are processed in Egyptian Pounds (EGP).</span>
           </div>
         </footer>
       </div>

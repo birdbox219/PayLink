@@ -174,14 +174,14 @@ describe("ConfirmDialog & quote/recovery edge cases", () => {
 
     const meter = await screen.findByLabelText(/meter/i);
     await user.type(meter, "METER-EXP");
-    await user.click(screen.getByRole("button", { name: "Inquire & Get Quote" }));
+    await user.click(screen.getByRole("button", { name: "Check Bill & Fee" }));
 
     expect(await screen.findByText(/Expired — re-inquire required/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Confirm & Pay 102\.50 EGP/i })).toBeDisabled();
 
     await user.clear(meter);
     await user.type(meter, "METER-REFUSE");
-    await user.click(screen.getByRole("button", { name: "Inquire & Get Quote" }));
+    await user.click(screen.getByRole("button", { name: "Check Bill & Fee" }));
 
     expect(await screen.findByText("Q-REFUSE")).toBeInTheDocument();
     const confirmPay = screen.getByRole("button", { name: /Confirm & Pay 102\.50 EGP/i });

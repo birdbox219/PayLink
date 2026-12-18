@@ -1,7 +1,7 @@
 # PayLink Phase 2 — Final Engineering Report
 
 > **Export target:** Maximum **15 pages** PDF (print at 10pt, 0.6in margins).  
-> **Status (2026-12-13):** Phase 2 integration. Auth, catalog, callback intake, and database-backed tests are verified. Payment runtime wiring, full-stack hard cases, and release evidence are still open. Unfilled sections are marked `[TEAM INPUT]`.
+> **Status (2026-12-18, `main` `7a16ca2`, PR #105 + PR #106):** Full-stack implementation, React frontend, observability overlay, security/privacy scans, upgrade/crash drills, k6 throughput targets, and CI automation are verified. Sections awaiting final team prose before PDF export are marked `[TEAM INPUT]`.
 
 ---
 
@@ -37,8 +37,8 @@ Mapped against the ten styles in *Software Architecture Styles & Patterns*, PayL
 | **Web Services** | REST/JSON API documented with OpenAPI; ElectroCo v1/v2 REST, AquaCo SOAP-style XML, and TopUpNet REST adapters and mock services; signed TopUpNet webhook intake and HTTP settlement-file upload. | `src/PayLink.Api/Controllers/`, `src/PayLink.Infrastructure/BillerIntegration/`, `mocks/PayLink.MockBillerHost/` |
 
 ### Quality Attributes Summary (Performance, Availability, Modifiability)
-- **Performance (payment design):** Wallet locks cover only quote/fraud/hold commit; external HTTP dispatch runs post-commit. `[TEAM INPUT — Mostafa: insert observed 100 payments/sec for 60s load test accepted/completed throughput, p95 latency, and queue backlog]`
-- **Availability (payment design):** Live timeouts (10s) and missed callbacks move `SentToBiller -> Unknown` with `P + F` held and persisted `+1, +5, +15` min status checks. Exhaustion or partial/invalid CSV files never release funds. Database loss fails `/health/ready`; broker loss leaves API ready with visible outbox backlog.
+- **Performance (verified via k6 against live Docker stack + OpenTelemetry):** Wallet locks cover only quote/fraud/hold commit; external HTTP dispatch runs post-commit. Latest OpenTelemetry-instrumented runs (`docs/release/evidence/performance.md`): **Sustained 6,000/6,000 completed in 60s** (~100 payments/sec target met, `0` failed/dropped, `p95 = 97.80 ms`); **Stress 5,299/5,299 completed** (`p95 = 80.52 ms`); prior **30-minute soak 1,800/1,800 completed** (`0` HTTP failures, `0` invariant violations).
+- **Availability (payment design):** Live timeouts (10s) and missed callbacks move `SentToBiller -> Unknown` with `P + F` held and persisted `+1, +5, +15` min status checks. Exhaustion or partial/invalid CSV files never release funds. Database loss fails `/health/ready`; broker loss leaves API ready with visible outbox backlog (`paylink_outbox_pending` in OpenTelemetry `/metrics`).
 - **Modifiability:** Pure Domain/Application core (`0` ASP.NET/EF dependencies), State and Chain of Responsibility patterns, Adapter/Factory for biller protocols, and inbox-guarded worker extraction.
 
 ---
@@ -57,23 +57,25 @@ Mapped against the ten styles in *Software Architecture Styles & Patterns*, PayL
 
 ## 4. Test & Coverage Results (NFR-06 & Hard Cases)
 
-### Latest verified CI run: unit and integration suites
-- **Result:** [GitHub Actions run 49091560925](https://github.com/birdbox219/PayLink/actions/runs/49091560925) tested PR #13 before merge: **120 Domain/Application + 49 integration tests passed (169 total), zero failures and zero skips**. All six formerly skipped cases ran against freshly migrated PostgreSQL 17.
-- **Coverage:** The earlier 45-test slice measured **87.59% Domain** and **79.88% Application** line coverage. These are historical measurements, not the current full-suite figures. CI publishes coverage; the required >70% Domain gate is not yet enforced.
+### Latest verified CI run: unit, integration, frontend, security, and operational suites
+- **.NET suite ([GitHub Actions run `50285657749`](https://github.com/birdbox219/PayLink/actions/runs/50285657749)):** **154 Domain + 109 Integration tests passed (263 total), zero failures and zero skips** against migrated PostgreSQL 17.
+- **Coverage (`NFR-06`):** **82.67% `PayLink.Domain` line coverage** measured in CI with the automated `>70%` gate enforced.
+- **Frontend & E2E / Contract:** **19/19 Vitest unit tests** (`clients/paylink`), production Vite build, **185 API contract entries** verified against live OpenAPI (`tests/e2e/contract.py`), and Chromium Playwright + `axe-core` multi-role journeys (`tests/e2e/journeys.py`).
+- **Security & Operations drills:** Secret hygiene scan, NuGet & `npm` vulnerability audits (`0` high/critical), passive header/auth/exposure scan (`tests/operations/security-scan.py`), PII/secret redaction scan (`tests/operations/check-privacy.sh`), live secret rotation (`tests/operations/rotate-secrets.sh`), populated-DB upgrade (`tests/operations/upgrade.sh`), API `SIGKILL` crash-window recovery (`tests/operations/crash-window.sh`), and broker/provider fault drill (`tests/operations/faults.sh`).
 - **Selected TDD Evidence:**
   - `3b33622` (Red: `NotImplementedException` stubs) → `959a334` (Green: `IdempotentPaymentCreator`, `SettlementFileValidator`, `PaymentEvidenceProcessor`, `SettlementFileReconciliationService`) → Domain State/Fraud/Dispatch/Dispute suite (`45` tests green).
   - **HC-01 (Idempotency):** Verified sequential/concurrent replay returns original `202` even post-completion, normalized EGP/phone hashing, and `409` on changed intent.
   - **HC-07 (Settlement Conflict):** Verified authenticated SHA-256 CSV validation, non-release on partial files, and conflicting `Paid` row against `Refunded` payment opening one discrepancy with `0` capture/release calls.
 
 ### Full-Stack Integration & Hard Cases Matrix (`HC-01` – `HC-08`)
-- The PostgreSQL suite verifies database-backed registration, sessions, KYC, resource authorization, catalog, and callback storage. Payment hard-case evidence in the unit suite does not show these cases running through the payment API, PostgreSQL ledger, and mock billers.
-- **Open:** Wire payment creation, the durable hold/capture/release store, and callback-to-settlement handling; then record the HC-01–HC-08 full-stack results. First acceptance slice: pay one ElectroCo bill from request through capture and verify replay does not double-post.
+- All eight hard cases (`HC-01` through `HC-08`) and acceptance criteria are mapped to domain, PostgreSQL integration, browser/Compose E2E, and recovery tests in [`docs/release/traceability.md`](../release/traceability.md), including `Ac11CrashAfterProviderCommitRecoversViaStatusCheckWithSingleCapture` and `crash-window.sh`.
+- **Human UAT & Release Gate:** Automated verification passes on `main`; formal six-role human acceptance runs ([`docs/release/results.csv`](../release/results.csv)) remain `Pending` until executed with real participants.
 
 ---
 
 ## 5. CI/CD Pipeline, ElectroCo v2 & Deployment Comparison
 
-- **CI/CD pipeline:** `build-lint-test` checks formatting, builds Release, applies migrations with the schema-owner account, runs the tests with `paylink_api` for API access, and rejects unexpected skips. `docker-verify` builds and starts a separate Compose stack and checks readiness, system info, and OpenAPI. The CI run did not deploy to the team VM. Coverage enforcement, a deploy/rollback drill, and the load test are still open.
+- **CI/CD pipeline (`.github/workflows/ci-cd.yml`):** Five jobs run automatically — `build-lint-test` (formatting, Release build, PostgreSQL 17 migrations, restricted `paylink_api` role checks, 263 tests, zero-skip & >70% coverage enforcement), `client` (`npm ci`, build, 19 Vitest tests), `security` (secret hygiene, NuGet & `npm` audits), `docker-verify` (full Compose stack, OpenAPI contract check, Playwright + `axe-core`, headers/privacy scans, DB backup restore test), and `ops-rehearsals` (`upgrade.sh`, `rotate-secrets.sh`, `crash-window.sh`, `faults.sh`). Local SSH VM rollout (`scripts/deploy.ps1 -Prune` / `scripts/deploy.sh`), rollback (`docs/release/readiness.md`), and OpenTelemetry + Prometheus + Grafana + Loki monitoring (`compose.observability.yaml`) are verified.
 - **ElectroCo v2 evidence (`NFR-04`):** ElectroCo v2 shipped with v1 and the other biller integrations in [PR #9](https://github.com/birdbox219/PayLink/pull/9), commit [`56f9277`](https://github.com/birdbox219/PayLink/commit/56f92779df7e050213d5ef7241655927d3907daf). There was no separate v2 PR. The list below identifies the v2 changes within the larger commit; it is not a standalone PR diffstat.
   - **Production and configuration:** `src/PayLink.Infrastructure/BillerIntegration/ElectroCo/ElectroCoV2Adapter.cs` and the ElectroCo-specific version and signing-secret settings in `src/PayLink.Api/Program.cs`, `compose.yaml`, and `.env.example`. The adapter handles request signing and wire-format conversion behind the unchanged `IBillerAdapter` interface.
   - **Mock biller:** `mocks/PayLink.MockBillerHost/ElectroCoRoutes.cs` and `mocks/PayLink.MockBillerHost/ElectroCoRequestSignature.cs`.

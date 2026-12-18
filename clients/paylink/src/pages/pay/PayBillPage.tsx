@@ -44,10 +44,10 @@ export function PayBillPage({ session: _session }: { session: AuthSession }) {
   return (
     <div>
       <header className="page-hero">
-        <span className="eyebrow">Direct Customer Payment</span>
+        <span className="eyebrow">Bill Payments</span>
         <h1>Pay a Bill</h1>
         <p className="muted">
-          Inquire first to receive a server-priced quote, then confirm to hold funds and dispatch to the biller.
+          Pick a biller, enter your meter or account number to check the bill and fee, then confirm to pay.
         </p>
       </header>
 
@@ -60,7 +60,7 @@ export function PayBillPage({ session: _session }: { session: AuthSession }) {
       <section className="card" aria-labelledby="recent-payments-h">
         <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
           <h2 id="recent-payments-h" style={{ margin: 0 }}>
-            Recent Payments &amp; Recovery
+            Recent Bill Payments
           </h2>
           <button type="button" className="btn" onClick={() => void loadHistory()} disabled={loadingHistory}>
             Refresh History
@@ -96,8 +96,8 @@ export function PayBillPage({ session: _session }: { session: AuthSession }) {
                   <th scope="col">Reference</th>
                   <th scope="col">Status</th>
                   <th scope="col">Total</th>
-                  <th scope="col">Cairo Date</th>
-                  <th scope="col">Action</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Receipt</th>
                 </tr>
               </thead>
               <tbody>
@@ -112,14 +112,14 @@ export function PayBillPage({ session: _session }: { session: AuthSession }) {
                     <td data-label="Total" className="egp-amount">
                       {formatEgp(item.total, item.currency)}
                     </td>
-                    <td data-label="Cairo Date">{item.businessDate}</td>
-                    <td data-label="Action">
+                    <td data-label="Date">{item.businessDate}</td>
+                    <td data-label="Receipt">
                       <button
                         type="button"
                         className="btn btn-secondary"
                         onClick={() => setSelectedRef(item.reference)}
                       >
-                        Inspect / Receipt
+                        View Receipt
                       </button>
                     </td>
                   </tr>
