@@ -255,7 +255,7 @@ exit $status
 
     if ($Prune -and $oldDir) {
         Write-Step 'Removing previous release directories'
-        $prune = @'
+        $pruneScript = @'
 for d in $HOME/paylink-*; do
   [ -d "$d" ] || continue
   [ "$d" = "__NEW__" ] && continue
@@ -264,8 +264,8 @@ for d in $HOME/paylink-*; do
   esac
 done
 '@
-        $prune = $prune.Replace('__NEW__', $newDir)
-        & ssh @sshArgs $sshHost $prune
+        $pruneScript = $pruneScript.Replace('__NEW__', $newDir)
+        & ssh @sshArgs $sshHost $pruneScript
         if ($LASTEXITCODE -ne 0) { Write-Warning 'Pruning old directories failed; remove them manually.' }
     }
 
