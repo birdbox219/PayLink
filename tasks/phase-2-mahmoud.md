@@ -17,6 +17,6 @@
 
 ## 3. Remaining documentation, demo & submission
 
-- [ ] Finish **Adapter** and **Factory** pattern notes (problem, before code, AI refactoring prompt/answer, critique, final code, folder mapping) for Fatma's [final-report.md](../docs/report/final-report.md).
+- [x] Finish **Adapter** and **Factory** pattern notes (problem, before code, AI refactoring prompt/answer, critique, final code, folder mapping) in [pattern-catalogue.md](../docs/design/pattern-catalogue.md) and [final-report.md](../docs/report/final-report.md), plus exported [PayLink-Phase2-Final-Report.pdf](../docs/report/PayLink-Phase2-Final-Report.pdf).
 - [ ] **Shoot, edit, and export the 8-minute demo video:** successful bill payment through mock biller, Fatma demonstrating refused payment + hold refund, and Mostafa showing CI/CD pipeline deploying; verify playback.
-- [ ] Collect Fatma's exported final PDF (max 15 pages), confirm with Mostafa that the `final` Git tag points to the final verified Phase 2 commit, and submit the PDF + video as required by the course.
+- [ ] Submit the exported PDF and video per course requirements after verifying the `final` Git tag on `main`.

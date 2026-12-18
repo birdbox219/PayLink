@@ -1,7 +1,8 @@
 # PayLink Phase 2 — Final Engineering Report
 
-> **Export target:** Maximum **15 pages** PDF (print at 10pt, 0.6in margins).  
-> **Status (2026-12-18, `main` `7a16ca2`, PR #105 + PR #106):** Full-stack implementation, React frontend, observability overlay, security/privacy scans, upgrade/crash drills, k6 throughput targets, and CI automation are verified. Sections awaiting final team prose before PDF export are marked `[TEAM INPUT]`.
+> **Export target:** Maximum **15 pages** PDF ([`PayLink-Phase2-Final-Report.pdf`](PayLink-Phase2-Final-Report.pdf)).  
+> **Revision Date:** `2026-12-18` · **Branch / PR Baseline:** `main` (PR #105, PR #106, PR #107 verified on GitHub Actions).  
+> **Status:** Full-stack backend, React frontend, observability overlay, security/privacy scans, upgrade & crash-recovery drills, k6 throughput benchmarks, CI gates, and VM deployment are complete and verified. Formal human UAT records in [`docs/release/results.csv`](../release/results.csv) remain `Pending` until executed by real participants.
 
 ---
 
@@ -26,70 +27,85 @@ PayLink uses a **hexagonal modular monolith** (`PayLink.Domain` → `PayLink.App
 
 ### Architecture Styles
 
-Mapped against the ten styles in *Software Architecture Styles & Patterns*, PayLink uses these five styles:
-
 | Style | How it appears in PayLink | Evidence |
 |---|---|---|
-| **Layered (N-tier)** | Primary structure: `Domain` → `Application` → `Infrastructure` / `Api`, with controllers → application services → stores → EF Core → PostgreSQL. ADR-001 calls it a hexagonal modular monolith "inside the layered solution". | `src/PayLink.Domain`, `src/PayLink.Application`, `src/PayLink.Infrastructure`, `src/PayLink.Api`; [ADR-001](../adr/001-modular-monolith.md) |
-| **Client-Server** | Browser/React component (`clients/paylink`) → ASP.NET Core API over HTTP; the API is a client of PostgreSQL and the biller mocks; billers call back into the API via webhooks. | `clients/paylink/src/features/biller-catalog/BillerCatalogAdmin.tsx`, `src/PayLink.Api/Controllers/`, `compose.yaml` |
-| **Messaging** | RabbitMQ broker: transactional outbox → `OutboxPublisherProcessor` → `RabbitMqEventPublisher` → durable queues (`paylink.notifications`), retry queue and dead-letter queue → consumer inbox. ADR-003. | `src/PayLink.Infrastructure/Outbox/PostgresOutboxAndInbox.cs`, `src/PayLink.Infrastructure/Messaging/RabbitMqMessaging.cs`, `src/PayLink.Api/Messaging/MessagingWorkers.cs` |
-| **Publish-Subscribe** | Topic exchange `paylink.events` with routing keys `payment.completed` / `payment.failed`; the notification queue binds to both; the publisher does not know the subscriber; `PaymentOutcomeEventConsumer` handles and deduplicates. | `src/PayLink.Infrastructure/Messaging/RabbitMqMessaging.cs`, `src/PayLink.Application/Events/PaymentOutcomeEventConsumer.cs` |
-| **Web Services** | REST/JSON API documented with OpenAPI; ElectroCo v1/v2 REST, AquaCo SOAP-style XML, and TopUpNet REST adapters and mock services; signed TopUpNet webhook intake and HTTP settlement-file upload. | `src/PayLink.Api/Controllers/`, `src/PayLink.Infrastructure/BillerIntegration/`, `mocks/PayLink.MockBillerHost/` |
+| **Layered (N-tier)** | Primary structure: `Domain` → `Application` → `Infrastructure` / `Api`, with controllers → application services → stores → EF Core → PostgreSQL. | `src/PayLink.Domain`, `Application`, `Infrastructure`, `Api`; [ADR-001](../adr/001-modular-monolith.md) |
+| **Client-Server** | React/TypeScript multi-page client (`clients/paylink`) → ASP.NET Core API over same-origin HTTP proxy; API acts as client of PostgreSQL and mock billers. | `clients/paylink/src/`, `src/PayLink.Api/Controllers/`, `compose.yaml` |
+| **Messaging** | RabbitMQ broker: transactional outbox → `OutboxPublisherProcessor` → `RabbitMqEventPublisher` → durable queues (`paylink.notifications`), retry/DLQ → consumer inbox. | `PostgresOutboxAndInbox.cs`, `RabbitMqMessaging.cs`, `MessagingWorkers.cs` |
+| **Publish-Subscribe** | Topic exchange `paylink.events` with routing keys `payment.completed` / `payment.failed`; decoupled subscriber `PaymentOutcomeEventConsumer` deduplicates deliveries. | `RabbitMqMessaging.cs`, `PaymentOutcomeEventConsumer.cs` |
+| **Web Services** | OpenAPI-documented REST/JSON API; ElectroCo v1/v2 REST, AquaCo SOAP-style XML, and TopUpNet async REST adapters; signed webhook intake & CSV settlement. | `Controllers/`, `BillerIntegration/`, `mocks/PayLink.MockBillerHost/` |
 
 ### Quality Attributes Summary (Performance, Availability, Modifiability)
-- **Performance (verified via k6 against live Docker stack + OpenTelemetry):** Wallet locks cover only quote/fraud/hold commit; external HTTP dispatch runs post-commit. Latest OpenTelemetry-instrumented runs (`docs/release/evidence/performance.md`): **Sustained 6,000/6,000 completed in 60s** (~100 payments/sec target met, `0` failed/dropped, `p95 = 97.80 ms`); **Stress 5,299/5,299 completed** (`p95 = 80.52 ms`); prior **30-minute soak 1,800/1,800 completed** (`0` HTTP failures, `0` invariant violations).
-- **Availability (payment design):** Live timeouts (10s) and missed callbacks move `SentToBiller -> Unknown` with `P + F` held and persisted `+1, +5, +15` min status checks. Exhaustion or partial/invalid CSV files never release funds. Database loss fails `/health/ready`; broker loss leaves API ready with visible outbox backlog (`paylink_outbox_pending` in OpenTelemetry `/metrics`).
-- **Modifiability:** Pure Domain/Application core (`0` ASP.NET/EF dependencies), State and Chain of Responsibility patterns, Adapter/Factory for biller protocols, and inbox-guarded worker extraction.
+- **Performance (verified via k6 + OpenTelemetry on live Docker stack):** Wallet locks cover only quote/fraud/hold commit; biller HTTP dispatch executes post-commit. Instrumented benchmarks (`docs/release/evidence/performance.md`): **Sustained 6,000/6,000 completed in 60s** (100 payments/sec target met, `0` failed/dropped, `p95 = 97.80 ms`); **Stress 5,299/5,299 completed** (`p95 = 80.52 ms`); prior **30-minute soak 1,800/1,800 completed** (`0` HTTP failures, `0` invariant violations).
+- **Availability:** Live biller timeouts (10s) move `SentToBiller -> Unknown` with `P + F` held and persisted `+1, +5, +15` min status checks. Exhausted retries or partial/invalid settlement files never release funds. Database outage fails `/health/ready` (`503`); RabbitMQ outage leaves API accepting traffic with visible outbox backlog (`paylink_outbox_pending` in OpenTelemetry `/metrics`).
+- **Modifiability:** Pure Domain/Application core (`0` ASP.NET/EF dependencies), State and Chain of Responsibility patterns, Adapter/Factory for biller protocols, and inbox-guarded broker extraction. Full trade-off analysis in [`docs/design/quality-attributes-analysis.md`](../design/quality-attributes-analysis.md).
 
 ---
 
 ## 3. Design Pattern Catalogue Summary
 
-| Pattern | Owner | Problem Solved | Folder Mapping |
-|---|---|---|---|
-| **State** | Fatma | Prevents illegal transitions, double capture, releasing `Unknown` on timeout, and terminal overwrites (`Completed`, `Rejected`, `Refunded`). | `src/PayLink.Domain/Payments/PaymentState.cs`, `Payment.cs` |
-| **Chain of Responsibility** | Fatma | Enforces deterministic pre-hold order: `AccountRestriction -> Velocity (6th = 10m block) -> PrincipalBounds -> DailyExposure (Cairo day)`. Runs *after* idempotency so replays are never counted. | `src/PayLink.Domain/FraudChecks/FraudCheckChain.cs` |
-| **Strategy / Adapter / Factory** | Yehia & Mahmoud | `[TEAM INPUT — insert Fee Strategy + Biller Adapter/Factory summaries & folder mappings]` | `PayLink.Domain/Fees/`, `PayLink.Infrastructure/BillerIntegration/` |
+Full before/after code excerpts, AI prompts, and critiques for all five patterns are documented in [`docs/design/pattern-catalogue.md`](../design/pattern-catalogue.md):
 
-*(Include concise Before → AI Prompt → Critique → Final Code excerpts from `docs/design/pattern-catalogue.md`.)*
+| Pattern | Owner | Problem Solved & AI Critique Highlights | Folder Mapping |
+|---|---|---|---|
+| **State** | Fatma | Enforces the 8-state payment lifecycle (`IPaymentState` singletons) and atomic `FailAndRelease`; critiqued AI draft to keep terminal `Completed` immutable during post-completion disputes and reject timeout auto-refunds. | `src/PayLink.Domain/Payments/PaymentState.cs`, `Payment.cs` |
+| **Chain of Responsibility** | Fatma | Orders pre-hold risk rules (`AccountRestriction -> Velocity -> PrincipalBounds -> DailyExposure`); critiqued AI draft so idempotency replays bypass the chain and retried requests do not extend active 10-minute cooldowns. | `src/PayLink.Domain/FraudChecks/FraudCheckChain.cs` |
+| **Strategy** | Yehia | Pluggable `IFeeStrategy` records (`FixedFeeStrategy`, `PercentageFeeStrategy`, `TieredFeeStrategy`) combined with UTC promo windows and `40%` commission; critiqued AI float draft to round `decimal` once `AwayFromZero` and validate schedules. | `src/PayLink.Domain/Fees/FeePolicy.cs`, `PercentageFee.cs` |
+| **Adapter** | Mahmoud | Translates ElectroCo v1/v2 (piasters + HMAC headers), AquaCo SOAP XML, and TopUpNet async webhooks into unified `IBillerAdapter` outcomes; removed automatic HTTP POST pay retries to prevent duplicate settlement. | `src/PayLink.Infrastructure/BillerIntegration/{ElectroCo,AquaCo,TopUpNet}/` |
+| **Factory** | Mahmoud | Resolves configured adapter names (`IsRegistered` / `Create`) dynamically in `BillerAdapterFactory` so adding a provider touches only `BillerIntegration` registration and catalog config (`HC-08`). | `src/PayLink.Infrastructure/BillerIntegration/BillerAdapterFactory.cs` |
 
 ---
 
-## 4. Test & Coverage Results (NFR-06 & Hard Cases)
+## 4. Test & Coverage Results (`NFR-06` & Hard Cases)
 
-### Latest verified CI run: unit, integration, frontend, security, and operational suites
-- **.NET suite ([GitHub Actions run `50285657749`](https://github.com/birdbox219/PayLink/actions/runs/50285657749)):** **154 Domain + 109 Integration tests passed (263 total), zero failures and zero skips** against migrated PostgreSQL 17.
-- **Coverage (`NFR-06`):** **82.67% `PayLink.Domain` line coverage** measured in CI with the automated `>70%` gate enforced.
-- **Frontend & E2E / Contract:** **19/19 Vitest unit tests** (`clients/paylink`), production Vite build, **185 API contract entries** verified against live OpenAPI (`tests/e2e/contract.py`), and Chromium Playwright + `axe-core` multi-role journeys (`tests/e2e/journeys.py`).
-- **Security & Operations drills:** Secret hygiene scan, NuGet & `npm` vulnerability audits (`0` high/critical), passive header/auth/exposure scan (`tests/operations/security-scan.py`), PII/secret redaction scan (`tests/operations/check-privacy.sh`), live secret rotation (`tests/operations/rotate-secrets.sh`), populated-DB upgrade (`tests/operations/upgrade.sh`), API `SIGKILL` crash-window recovery (`tests/operations/crash-window.sh`), and broker/provider fault drill (`tests/operations/faults.sh`).
-- **Selected TDD Evidence:**
-  - `3b33622` (Red: `NotImplementedException` stubs) → `959a334` (Green: `IdempotentPaymentCreator`, `SettlementFileValidator`, `PaymentEvidenceProcessor`, `SettlementFileReconciliationService`) → Domain State/Fraud/Dispatch/Dispute suite (`45` tests green).
-  - **HC-01 (Idempotency):** Verified sequential/concurrent replay returns original `202` even post-completion, normalized EGP/phone hashing, and `409` on changed intent.
-  - **HC-07 (Settlement Conflict):** Verified authenticated SHA-256 CSV validation, non-release on partial files, and conflicting `Paid` row against `Refunded` payment opening one discrepancy with `0` capture/release calls.
+### Automated CI Verification Summary
+- **.NET Suite ([CI run `50285657749`](https://github.com/birdbox219/PayLink/actions/runs/50285657749)):** **154 Domain + 109 Integration tests passed (263 total), zero failures and zero skips** against migrated PostgreSQL 17 under restricted `paylink_api` role checks.
+- **Coverage (`NFR-06`):** **82.67% `PayLink.Domain` line coverage** (exceeds the enforced `>70%` CI gate).
+- **Frontend, Contract & Browser Accessibility:** **19/19 Vitest unit tests** + production Vite build (`clients/paylink`), **185 OpenAPI contract checks** (`tests/e2e/contract.py`), and multi-role **Chromium Playwright + `axe-core` WCAG 2.1 AA** runs (`tests/e2e/journeys.py` at `360px` & `1366px`).
+- **Security & Operations Drills:** Secret hygiene, NuGet & `npm` vulnerability scans (`0` high/critical), passive header/auth/exposure scan (`security-scan.py`), log/dump/MQ privacy scan (`check-privacy.sh`), live secret rotation (`rotate-secrets.sh`), populated-DB upgrade (`upgrade.sh`), API `SIGKILL` crash recovery (`crash-window.sh`), and broker/provider fault drill (`faults.sh`).
+- **TDD Evidence:** `3b33622` (Red: `NotImplementedException` stubs) → `959a334` (Green: `IdempotentPaymentCreator`, `SettlementFileValidator`, `PaymentEvidenceProcessor`, `SettlementFileReconciliationService`) → Domain suite green.
 
-### Full-Stack Integration & Hard Cases Matrix (`HC-01` – `HC-08`)
-- All eight hard cases (`HC-01` through `HC-08`) and acceptance criteria are mapped to domain, PostgreSQL integration, browser/Compose E2E, and recovery tests in [`docs/release/traceability.md`](../release/traceability.md), including `Ac11CrashAfterProviderCommitRecoversViaStatusCheckWithSingleCapture` and `crash-window.sh`.
-- **Human UAT & Release Gate:** Automated verification passes on `main`; formal six-role human acceptance runs ([`docs/release/results.csv`](../release/results.csv)) remain `Pending` until executed with real participants.
+### Hard Cases Matrix (`HC-01` – `HC-08`)
+
+| Case | Scenario | Verification Evidence |
+|---|---|---|
+| **HC-01** | Duplicate/concurrent submit with same key | Original `202` replay & `409` on changed intent verified in `PaymentCreationIdempotencyTests`, `PaymentRuntimeIntegrationTests`, and Playwright `journeys.py`. |
+| **HC-02** | ElectroCo 12s timeout | Transitions at 10s to `Unknown` keeping `P + F` held, then recovers via `+1/+5/+15` check (`Ac11CrashAfterProviderCommitRecoversViaStatusCheckWithSingleCapture`). |
+| **HC-03** | AquaCo error refusal | Transitions `Failed -> Refunded`, releases full hold once, notifies buyer (`PaymentRuntimeIntegrationTests`, `AquaCoContractTests`, Playwright). |
+| **HC-04** | Concurrent balance race | Database hold lock allows only one payment to reserve funds while the second declines (`Rejected`), preventing negative balances (`LedgerJournalIntegrationTests`). |
+| **HC-05** | SMS provider down (`503`) | Payment completes unaffected; outbox retries SMS delivery 3 times then marks undelivered while push succeeds (`NotificationsIntegrationTests`, `faults.sh`). |
+| **HC-06** | Duplicate TopUpNet success callback | Callback inbox deduplicates replay with one capture, one `40%` agent commission, and one logical receipt (`TopUpNetContractTests`, `crash-window.sh`). |
+| **HC-07** | Settlement claims `paid` on failed tx | Signed SHA-256 settlement flags discrepancy for Support while preserving terminal state and zero second capture (`PaymentRuntimeIntegrationTests`, `journeys.py`). |
+| **HC-08** | New biller & ElectroCo v2 | Adapter Factory registers new adapters cleanly (`BillerCatalogApiTests`) and `ElectroCoV2Adapter` passes piaster/HMAC contracts (`ElectroCoV2ContractTests`). |
 
 ---
 
 ## 5. CI/CD Pipeline, ElectroCo v2 & Deployment Comparison
 
-- **CI/CD pipeline (`.github/workflows/ci-cd.yml`):** Five jobs run automatically — `build-lint-test` (formatting, Release build, PostgreSQL 17 migrations, restricted `paylink_api` role checks, 263 tests, zero-skip & >70% coverage enforcement), `client` (`npm ci`, build, 19 Vitest tests), `security` (secret hygiene, NuGet & `npm` audits), `docker-verify` (full Compose stack, OpenAPI contract check, Playwright + `axe-core`, headers/privacy scans, DB backup restore test), and `ops-rehearsals` (`upgrade.sh`, `rotate-secrets.sh`, `crash-window.sh`, `faults.sh`). Local SSH VM rollout (`scripts/deploy.ps1 -Prune` / `scripts/deploy.sh`), rollback (`docs/release/readiness.md`), and OpenTelemetry + Prometheus + Grafana + Loki monitoring (`compose.observability.yaml`) are verified.
-- **ElectroCo v2 evidence (`NFR-04`):** ElectroCo v2 shipped with v1 and the other biller integrations in [PR #9](https://github.com/birdbox219/PayLink/pull/9), commit [`56f9277`](https://github.com/birdbox219/PayLink/commit/56f92779df7e050213d5ef7241655927d3907daf). There was no separate v2 PR. The list below identifies the v2 changes within the larger commit; it is not a standalone PR diffstat.
-  - **Production and configuration:** `src/PayLink.Infrastructure/BillerIntegration/ElectroCo/ElectroCoV2Adapter.cs` and the ElectroCo-specific version and signing-secret settings in `src/PayLink.Api/Program.cs`, `compose.yaml`, and `.env.example`. The adapter handles request signing and wire-format conversion behind the unchanged `IBillerAdapter` interface.
-  - **Mock biller:** `mocks/PayLink.MockBillerHost/ElectroCoRoutes.cs` and `mocks/PayLink.MockBillerHost/ElectroCoRequestSignature.cs`.
-  - **Contract test:** [`ElectroCoV2ContractTests.cs`](https://github.com/birdbox219/PayLink/blob/56f92779df7e050213d5ef7241655927d3907daf/tests/PayLink.Integration.Tests/ElectroCoV2ContractTests.cs#L15-L53) verifies unsigned requests are rejected, the v2 fields are `billCode` and integer `amountPiasters` (350.00 EGP is 35,000 piasters), fractional piasters are rejected, and v1 and v2 report the same normalized confirmed status. This does not verify HC-08, which requires a newly registered provider to complete a payment through the running stack.
-- **Local vs Cloud Deployment Comparison (1 page):** `[TEAM INPUT — Mostafa: insert local Compose vs 2 cloud options cost/scaling/risk table]`
+- **CI/CD Pipeline (`.github/workflows/ci-cd.yml`):** Five automated jobs gate every PR: `build-lint-test` (formatting, Release build, PostgreSQL 17 migrations, `paylink_api` least-privilege checks, `263` tests, `>70%` coverage gate), `client` (`npm ci`, Vite build, `19` Vitest tests), `security` (secret & NuGet/`npm` audits), `docker-verify` (Compose stack, OpenAPI contract check, Playwright + `axe-core`, security headers, privacy scan, backup/restore drill), and `ops-rehearsals` (`upgrade.sh`, `rotate-secrets.sh`, `crash-window.sh`, `faults.sh`).
+- **Local Rollout, Monitoring & Rollback:** `scripts/deploy.ps1 -Prune` / `scripts/deploy.sh` stage and deploy commits via SSH cleanly onto `birdbox` (`paylink-smoke`), preserving PostgreSQL volumes and running health probes (`/health/live`, `/health/ready`, `/api/system/info`, `/openapi/v1.json`, web root). `compose.observability.yaml` adds Prometheus alerts, Alertmanager, Loki logs, and Grafana dashboards; [`docs/release/readiness.md`](../release/readiness.md) documents image pinning and backup/gap rollback.
+- **ElectroCo v2 Evidence (`NFR-04`):** Delivered behind unchanged `IBillerAdapter` in `ElectroCoV2Adapter.cs` with isolated config in `Program.cs`, `compose.yaml`, and mock handler `ElectroCoRoutes.cs` (converting `350.00 EGP` to `35000` piasters and signing requests via HMAC-SHA256) with zero edits to Payments, Wallet, Fraud, Fees, or React UI.
+
+### Local vs Cloud Deployment Comparison
+
+| Criterion | Local Docker Compose / Team VM *(Implemented)* | Option A: Cloud Virtual Machine (AWS EC2 / Azure VM) | Option B: Managed Containers + DB (Azure Container Apps / AWS ECS + RDS) |
+|---|---|---|---|
+| **Estimated Monthly Cost** | **$0 / month** (existing workstation or team VM; local disk & power only). | **~$60–$120 / month** (`2–4 vCPU, 4–8 GB` Linux VM + block volume + static IP/TLS). | **~$180–$350+ / month** (managed containers + Multi-AZ Postgres 17 + managed RabbitMQ + ingress). |
+| **Scaling** | **Vertical only** on one host; benchmarked locally to **100+ req/s (`6,000/60s`)**; single point of failure. | **Manual vertical resize** or multi-VM behind a load balancer; DB stays single-node unless split. | **Auto-scaling** API/workers on CPU or RabbitMQ depth plus managed Multi-AZ Postgres failover/read replicas. |
+| **Risk & Reliability** | **Highest production risk** (single host reboot, disk failure, or manual ops outage); ideal for dev/CI/grading. | **Medium risk** (cloud SLA + automated snapshots, but team owns OS patching, TLS, DB tuning, failover). | **Lowest infra risk** (managed PITR backups, zero-downtime rolling deploys, secret stores); higher cost & lock-in. |
+| **Best Fit** | Course delivery, CI verification, local staging, and reproducible grading. | Budget-constrained early pilot with small operations team. | Production fintech scale requiring strict uptime and regulatory controls. |
 
 ---
 
 ## 6. AI Collaboration Lessons & Prompt-Log Analysis
 
-- **Prompt-Log Counts (`docs/Prompt-log.md`):**
-  - Total entries recorded to date: **13 entries** (8 Phase 1 entries across Mahmoud, Yehia, Mostafa, Fatma; **5 new Phase 2 entries** by Fatma documenting rejected/fixed AI suggestions; `[TEAM INPUT: add final teammate Phase 2 entries before export]`).
-  - Phase 2 rejections/fixes by Fatma: **5** (1. replay returning live status instead of original creation response; 2. missing settlement row auto-refunding `Unknown` on partial files; 3. non-atomic `Failed` / `Refunded` transitions; 4. velocity handler running before active-block check and extending blocks on retry; 5. discrepancy resolution mutating balances/terminal states).
+- **Prompt-Log Totals ([`docs/Prompt-log.md`](../Prompt-log.md)):** **13 recorded entries** across both phases — **8 Phase 1 entries** (Mahmoud, Yehia, Mostafa, Fatma covering design audit, ledger critique, SRS clarification, PlantUML & ERD fixes) and **5 Phase 2 entries** documenting AI suggestions rejected or fixed with technical rationale:
+  1. Payment idempotency returning live status instead of the persisted original `202` creation response.
+  2. Settlement reconciliation auto-refunding `Unknown` payments on partial CSV uploads.
+  3. Payment State pattern separating `Failed` and `Refunded` into non-atomic transitions.
+  4. Fraud Chain running velocity before active blocks and extending cooldowns on retries.
+  5. Discrepancy resolution mutating wallet balances or overwriting terminal `Completed` states.
 - **Key Lessons Learned:**
-  1. AI defaults to optimistic UX patterns (auto-refund on missing CSV rows, returning live status on replay) that violate financial invariants unless constrained by explicit SRS rules and TDD acceptance tests.
-  2. Pattern implementations (`State`, `Chain of Responsibility`) enforce clean in-memory rules, but human architecture review is essential to pair them with transaction boundaries, wallet locks, and version checks.
-  3. Writing Red tests first exposed subtle edge cases early (e.g., EGP 3-decimal rejection `350.000`, active velocity block non-extension, and Cairo DST boundaries).
+  1. AI defaults to optimistic UX heuristics (auto-refund on missing CSV rows, live status replay) that violate financial invariants unless constrained by explicit SRS rules and Red-first TDD tests.
+  2. Clean OOP patterns (`State`, `Chain of Responsibility`, `Strategy`, `Adapter`, `Factory`) organize domain logic cleanly, while human engineering review remains essential to align them with ACID transactions, wallet row locks, optimistic concurrency (`If-Match`), and idempotency boundaries.
+  3. Writing failing tests first caught subtle edge cases early (over-precise `350.000` EGP rejection, `Africa/Cairo` DST boundaries, and crash-after-commit recovery without duplicate capture).

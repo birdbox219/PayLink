@@ -2,7 +2,7 @@
 
 PayLink is an electronic bill-payment and digital-wallet platform built with **ASP.NET Core 10**, **PostgreSQL 17**, **RabbitMQ 4**, **React + TypeScript (Vite)**, and simulated biller servers (**ElectroCo v1/v2**, **AquaCo**, **TopUpNet**, plus **NetCo** daily CSV settlement). The React web client proxies API traffic on the same origin through nginx.
 
-[Phase 2 report](docs/report/final-report.md) · [Phase 2 checklist](tasks/phase-2.md) · [Role guides & UAT scripts](docs/release/acceptance.md) · [API guide](docs/release/api.md) · [Verification index](docs/release/traceability.md) · [Readiness & rollback](docs/release/readiness.md) · [Operations](docs/backend-operations.md)
+[Phase 2 Report (PDF)](docs/report/PayLink-Phase2-Final-Report.pdf) · [Report Source](docs/report/final-report.md) · [Phase 2 checklist](tasks/phase-2.md) · [Role guides & UAT scripts](docs/release/acceptance.md) · [API guide](docs/release/api.md) · [Verification index](docs/release/traceability.md) · [Readiness & rollback](docs/release/readiness.md) · [Operations](docs/backend-operations.md)
 
 ---
 
@@ -108,7 +108,7 @@ See the [SSH remote-development runbook](docs/remote-development.md) and `script
 | **Design Pattern Catalogue & Quality Analysis** | [docs/design/pattern-catalogue.md](docs/design/pattern-catalogue.md) · [docs/design/quality-attributes-analysis.md](docs/design/quality-attributes-analysis.md) |
 | **Biller Integration & ElectroCo v2 Evidence** | [docs/biller-integration.md](docs/biller-integration.md) · [mocks/PayLink.MockBillerHost/](mocks/PayLink.MockBillerHost/) |
 | **AI Collaboration Prompt Log** | [docs/Prompt-log.md](docs/Prompt-log.md) |
-| **Phase 2 Report & Team Task Tracking** | [docs/report/final-report.md](docs/report/final-report.md) · [tasks/phase-2.md](tasks/phase-2.md) |
+| **Phase 2 Report (PDF & Source) & Task Tracking** | [PayLink-Phase2-Final-Report.pdf](docs/report/PayLink-Phase2-Final-Report.pdf) · [final-report.md](docs/report/final-report.md) · [tasks/phase-2.md](tasks/phase-2.md) |
 | **Requirements Traceability, Security, Load & Readiness** | [traceability.md](docs/release/traceability.md) · [security.md](docs/release/security.md) · [performance.md](docs/release/evidence/performance.md) · [readiness.md](docs/release/readiness.md) |
 | **Observability Stack (Prometheus, Grafana, Loki, Alertmanager)** | [compose.observability.yaml](compose.observability.yaml) · [infra/observability/](infra/observability/) |
 | **CI/CD Pipeline (5 Jobs)** | [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) |
