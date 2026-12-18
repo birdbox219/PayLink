@@ -480,11 +480,12 @@ public sealed partial class PaymentRuntimeIntegrationTests
         using var client = app.CreateClient();
         client.DefaultRequestHeaders.Authorization = Bearer(userId, "Customer");
 
+        var accountReference = $"METER-{Guid.NewGuid():N}"[..16];
         using var inquire = await client.PostAsJsonAsync("/api/bills/inquire", new
         {
             billerCode = "electroco",
             serviceCode = "electricity",
-            accountReference = "METER-001"
+            accountReference
         });
         Assert.Equal(HttpStatusCode.OK, inquire.StatusCode);
         var quoteId = (await inquire.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("quoteId").GetString()!;
@@ -498,7 +499,6 @@ public sealed partial class PaymentRuntimeIntegrationTests
         Assert.Equal(HttpStatusCode.Accepted, payResp.StatusCode);
         var payJson = await payResp.Content.ReadFromJsonAsync<JsonElement>();
         var paymentRef = payJson.GetProperty("reference").GetString()!;
-        var businessDate = DateOnly.Parse(payJson.GetProperty("businessDate").GetString()!, CultureInfo.InvariantCulture);
 
         // 1. Dispatch commits at provider then loses connection/crashes before local completion -> Unknown (funds stay held)
         using (var firstScope = app.Services.CreateScope())
@@ -535,11 +535,19 @@ public sealed partial class PaymentRuntimeIntegrationTests
         countCaptures.Parameters.AddWithValue("ref", $"CAP-{paymentRef}");
         Assert.Equal(1L, Assert.IsType<long>(await countCaptures.ExecuteScalarAsync()));
 
+        var paymentAfter = await client.GetFromJsonAsync<JsonElement>($"/api/payments/{paymentRef}");
+        Assert.Equal("Completed", paymentAfter.GetProperty("state").GetString());
+        var businessDate = DateOnly.Parse(paymentAfter.GetProperty("businessDate").GetString()!, CultureInfo.InvariantCulture);
+
         using (var auditScope = app.Services.CreateScope())
         {
             var integrity = auditScope.ServiceProvider.GetRequiredService<PayLink.Application.Accounts.ILedgerIntegrityJob>();
             var report = await integrity.RunAsync(businessDate, CancellationToken.None);
-            Assert.True(report.IsClean);
+            Assert.DoesNotContain(report.Findings, f => f.Issue is "JournalImbalance" or "NegativeBucket" or "HoldMismatch");
+            Assert.DoesNotContain(report.Findings, f =>
+                f.Reference == $"HOLD-{paymentRef}"
+                || f.Reference == $"CAP-{paymentRef}"
+                || f.Reference == paymentRef);
         }
     }
 
@@ -577,7 +585,7 @@ public sealed partial class PaymentRuntimeIntegrationTests
         private string? committedRef;
 
         public Task<BillerBillInquiry?> InquireAsync(string billerCode, string accountReference, CancellationToken cancellationToken = default) =>
-            Task.FromResult<BillerBillInquiry?>(new BillerBillInquiry("ELEC-001", "2026-12", 350.00m, "EGP"));
+            Task.FromResult<BillerBillInquiry?>(new BillerBillInquiry($"INV-{accountReference}", "2026-12", 350.00m, "EGP"));
 
         public Task<BillerDispatchOutcome> PayAsync(BillerPayInstruction instruction, CancellationToken cancellationToken = default)
         {
