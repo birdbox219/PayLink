@@ -24,7 +24,7 @@ const profiles = {
 };
 if (!profiles[profile]) throw Error("Unknown profile");
 export const options = {
-  scenarios: {payments: {timeUnit:"1s", ...profiles[profile], preAllocatedVUs:profile === "smoke" ? 4 : 100, maxVUs:250}},
+  scenarios: {payments: {timeUnit:"1s", ...profiles[profile], preAllocatedVUs:profile === "smoke" ? 4 : profile === "soak" ? 8 : 200, maxVUs:250}},
   thresholds: {
     dropped_iterations:["count==0"], http_req_failed:["rate==0"],
     accepted_payments:[({smoke:"count==4", sustained:"count==6000", mixed:"count==2000", soak:"count==1800"})[profile] || "count>0"],

@@ -192,6 +192,13 @@ def run(browser):
         customer.fill('#principal-Direct', amount)
         submit(customer, 'biller-Direct')
         expect(customer.locator('dt').filter(has_text='Service Fee').locator('xpath=following-sibling::dd[1]')).to_have_text(fee + ' EGP')
+    # A definitive price conflict invalidates consent. A lost response below retains it.
+    customer.route('**/api/payments', lambda route: route.fulfill(
+        status=409, json={'code': 'price_changed', 'message': 'Price changed'}), times=1)
+    customer.get_by_role('button', name=re.compile('Confirm & Pay')).click()
+    customer.locator('dialog[open] .btn-primary').click()
+    customer.get_by_text(re.compile('This quote is no longer valid')).first.wait_for()
+    expect(customer.get_by_role('button', name=re.compile('Confirm & Pay'))).to_have_count(0)
     direct = sale(customer)
     customer.goto(base + 'wallet.html')
     customer.get_by_text('347.50 EGP', exact=False).first.wait_for()
@@ -237,6 +244,28 @@ def run(browser):
     expect(auditor.get_by_role('tab')).to_have_count(1)
     submit(auditor, 'audit-entity-type')
     auditor.locator('tbody tr').first.wait_for()
+    if auditor.get_by_text('Load Next Audit Page').count():
+        with auditor.expect_response('**/api/audit/events?**') as more:
+            auditor.get_by_text('Load Next Audit Page').click()
+        assert more.value.ok and 'cursor=' in more.value.url
+    fill(auditor, {'audit-entity-ref': direct, 'audit-from': '2020-01-01T00:00', 'audit-to': '2019-01-01T00:00'})
+    expect(auditor.locator('tbody tr')).to_have_count(0)
+    submit(auditor, 'audit-entity-ref')
+    auditor.get_by_text('Start time must precede end time.', exact=True).first.wait_for()
+    auditor.fill('#audit-to', '2099-01-01T00:00')
+    with auditor.expect_response('**/api/audit/events?**') as audit:
+        submit(auditor, 'audit-entity-ref')
+    assert 'fromUtc=' in audit.value.url and 'toUtc=' in audit.value.url
+    events = audit.value.json()
+    assert events and all(event['entityRef'] == direct for event in events)
+    index = next(i for i, event in enumerate(events) if event.get('maskedAfter'))
+    row = auditor.locator('tbody tr').nth(index)
+    row.locator('summary').click()
+    for field in ['action', 'entityRef', 'atUtc', 'actorUserId', 'actorJob', 'reason', 'correlationId',
+                  'maskedBefore', 'maskedAfter']:
+        if events[index].get(field):
+            expect(row).to_contain_text(events[index][field])
+    assert 'METER-001' not in auditor.locator('tbody').text_content()
     check_page(auditor, 'Auditor')
     assert auditor.evaluate("""async () => (await fetch('/api/admin/configs',{headers:{
         'X-PayLink-Web':'1','X-PayLink-User':JSON.parse(localStorage['paylink.session.v2']).userId

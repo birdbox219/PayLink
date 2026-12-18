@@ -332,7 +332,15 @@ export function BillInquiryFlow({ channel, initialReference, onPaymentSettled }:
         });
         await loadPaymentStatus(err.reference);
       }
-      const msg = err instanceof Error ? err.message : "Payment authorization failed.";
+      const invalidQuote = err instanceof ApiError && !err.reference &&
+        ["Expired", "ServiceDisabled", "PriceConsentMismatch", "price_changed", "quote_not_found"].includes(err.code ?? "");
+      if (invalidQuote) {
+        clearPendingKey(`pay:${quote.quoteId}`);
+        setQuote(null);
+        setIdempotencyKey("");
+      }
+      const msg = invalidQuote ? "This quote is no longer valid. Check the service and request a new quote."
+        : err instanceof Error ? err.message : "Payment authorization failed.";
       setError(msg);
       announceAssertive(msg);
     } finally {

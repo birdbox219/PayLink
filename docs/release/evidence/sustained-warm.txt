@@ -1,0 +1,16 @@
+2026-12-18T09:32:19Z payments=6000 unique_completed=4907
+2026-12-18T09:32:21Z payments=6000 unique_completed=5056
+2026-12-18T09:32:22Z payments=6000 unique_completed=5217
+2026-12-18T09:32:23Z payments=6000 unique_completed=5366
+2026-12-18T09:32:24Z payments=6000 unique_completed=5508
+2026-12-18T09:32:25Z payments=6000 unique_completed=5658
+2026-12-18T09:32:26Z payments=6000 unique_completed=5812
+2026-12-18T09:32:28Z payments=6000 unique_completed=5957
+2026-12-18T09:32:29Z payments=6000 unique_completed=6000
+BEGIN
+6004|6004|6004|0
+Capture|6004
+Funding|1504
+Hold|6004
+DO
+COMMIT

@@ -40,6 +40,9 @@ export function AdminPage({ session }: { session: AuthSession }) {
   const [auditEntityType, setAuditEntityType] = useState("");
   const [auditEntityRef, setAuditEntityRef] = useState("");
   const [auditCorrelationId, setAuditCorrelationId] = useState("");
+  const [auditFrom, setAuditFrom] = useState("");
+  const [auditTo, setAuditTo] = useState("");
+  const [auditEmpty, setAuditEmpty] = useState(false);
   const [nextAuditCursor, setNextAuditCursor] = useState<string | null>(null);
 
   async function handleProvisionAgent(event: FormEvent) {
@@ -102,6 +105,11 @@ export function AdminPage({ session }: { session: AuthSession }) {
     setError("");
     try {
       const params = new URLSearchParams({ limit: "25" });
+      if (auditFrom && auditTo && auditFrom >= auditTo) {
+        throw new Error("Start time must precede end time.");
+      }
+      if (auditFrom) params.set("fromUtc", new Date(auditFrom + "Z").toISOString());
+      if (auditTo) params.set("toUtc", new Date(auditTo + "Z").toISOString());
       if (auditEntityType.trim()) params.set("entityType", auditEntityType.trim());
       if (auditEntityRef.trim()) params.set("entityRef", auditEntityRef.trim());
       if (auditCorrelationId.trim()) params.set("correlationId", auditCorrelationId.trim());
@@ -115,6 +123,7 @@ export function AdminPage({ session }: { session: AuthSession }) {
       const nextCursor = response.headers.get("X-Next-Cursor");
       setAuditEvents((prev) => (cursor ? [...prev, ...rows] : rows));
       setNextAuditCursor(nextCursor);
+      setAuditEmpty(!cursor && rows.length === 0);
       announcePolite(`Loaded ${rows.length} audit event(s).`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Could not load audit events.";
@@ -267,6 +276,12 @@ export function AdminPage({ session }: { session: AuthSession }) {
           <h2 id="audit-h">Immutable Audit Events (US-23)</h2>
           <form
             className="form-stack"
+            onChange={() => {
+              setAuditEvents([]);
+              setNextAuditCursor(null);
+              setAuditEmpty(false);
+              setError("");
+            }}
             onSubmit={(e) => {
               e.preventDefault();
               void fetchAuditEvents(null);
@@ -275,15 +290,23 @@ export function AdminPage({ session }: { session: AuthSession }) {
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="audit-entity-type">Entity Type (optional)</label>
-                <input id="audit-entity-type" type="text" value={auditEntityType} onChange={(e) => setAuditEntityType(e.target.value)} />
+                <input disabled={busy} id="audit-entity-type" type="text" value={auditEntityType} onChange={(e) => setAuditEntityType(e.target.value)} />
               </div>
               <div className="field">
                 <label htmlFor="audit-entity-ref">Entity Ref (optional)</label>
-                <input id="audit-entity-ref" type="text" value={auditEntityRef} onChange={(e) => setAuditEntityRef(e.target.value)} />
+                <input disabled={busy} id="audit-entity-ref" type="text" value={auditEntityRef} onChange={(e) => setAuditEntityRef(e.target.value)} />
               </div>
               <div className="field">
                 <label htmlFor="audit-corr">Correlation ID (optional)</label>
-                <input id="audit-corr" type="text" value={auditCorrelationId} onChange={(e) => setAuditCorrelationId(e.target.value)} />
+                <input disabled={busy} id="audit-corr" type="text" value={auditCorrelationId} onChange={(e) => setAuditCorrelationId(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="audit-from">From (UTC)</label>
+                <input disabled={busy} id="audit-from" type="datetime-local" value={auditFrom} onChange={(e) => setAuditFrom(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="audit-to">To (UTC)</label>
+                <input disabled={busy} id="audit-to" type="datetime-local" value={auditTo} onChange={(e) => setAuditTo(e.target.value)} />
               </div>
             </div>
             <div className="button-row">
@@ -293,6 +316,7 @@ export function AdminPage({ session }: { session: AuthSession }) {
             </div>
           </form>
 
+          {auditEmpty && <p role="status">No matching audit events.</p>}
           {auditEvents.length > 0 && (
             <div className="table-wrapper" tabIndex={0} role="region" aria-label="Audit events" style={{ marginTop: "1rem" }}>
               <table>
@@ -303,6 +327,7 @@ export function AdminPage({ session }: { session: AuthSession }) {
                     <th scope="col">Action</th>
                     <th scope="col">Actor</th>
                     <th scope="col">Reason</th>
+                    <th scope="col">Evidence</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -315,6 +340,14 @@ export function AdminPage({ session }: { session: AuthSession }) {
                       <td data-label="Action">{ev.action}</td>
                       <td data-label="Actor" className="mono">{ev.actorJob ?? ev.actorUserId ?? "—"}</td>
                       <td data-label="Reason">{ev.reason ?? "—"}</td>
+                      <td data-label="Evidence">
+                        <details>
+                          <summary>Masked changes</summary>
+                          <div>Correlation ID: {ev.correlationId ?? "—"}</div>
+                          <div>Before: {ev.maskedBefore ?? "—"}</div>
+                          <div>After: {ev.maskedAfter ?? "—"}</div>
+                        </details>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

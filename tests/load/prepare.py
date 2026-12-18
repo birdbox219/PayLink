@@ -25,12 +25,12 @@ def post(path, data, token=None):
         raise RuntimeError(f'{path} HTTP {exc.code}') from None
 
 
-def fund(index):
+def fund(index, warmup=False):
     phone = '015%08d' % (prefix + index)
     post('auth/register', dict(name='Load User', email=phone + '@example.org', phone=phone, password=password))
     token = post('auth/login', dict(identifier=phone, password=password))['accessToken']
     post('wallets/topup/card', dict(amount='500.00', currency='EGP', cardToken='tok_visa_ok'), token)
-    if os.getenv('PROFILE') == 'soak':
+    if not warmup and os.getenv("PROFILE") == "soak":
         return dict(identifier=phone, password=password)
     return token
 
@@ -49,6 +49,13 @@ def quote(index):
 if __name__ == '__main__':
     count = int(sys.argv[1])
     os.umask(0o077)
+    # Prime authentication, dispatch and settlement using separate valid wallets.
+    # The SQL gate checks all four warm-ups before the arrival clock starts.
+    for index in range(count, count + 4):
+        token = fund(index, warmup=True)
+        warm = post('bills/inquire', dict(billerCode='topupnet', serviceCode='mobile',
+                    accountReference='010%08d' % (prefix + index), declaredPrincipal='67.00'), token)
+        post('payments', dict(quoteId=warm['quoteId'], authorizedTotal=warm['total'], currency='EGP'), token)
     with ThreadPoolExecutor(8) as pool:
         # At most four payments per wallet, interleaved across the run.
         wallets = list(pool.map(fund, range((count + 3) // 4)))
