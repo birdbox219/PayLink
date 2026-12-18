@@ -22,3 +22,7 @@ The original audit lookup hit the five-second timeout on this dataset. Splitting
 | Concurrent image build and .NET tests | 5,905 accepted, 96 dropped iterations, 1.05 s p95 | Keep build activity separate from capacity measurement |
 
 These are local measurements. Keep release review open for extended stability, provider and notification fault isolation, interruption tests and staging-specific measurements.
+
+## Mixed requests
+
+Following the sustained workload, 2,000 additional mobile payments each triggered one wallet read and one payment status read. Across 6,000 requests in one minute, the [mixed results](mixed.json) show no failed HTTP requests or dropped iterations. Authorization p95 was 85.14 ms, wallet p95 10.32 ms and status p95 7.29 ms. The database reached 8,000 unique completed payments and 8,000 captures with no remaining holds or imbalance.
