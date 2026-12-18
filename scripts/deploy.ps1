@@ -130,7 +130,7 @@ for d in $(ls -dt $HOME/paylink-*/ 2>/dev/null); do
   fi
 done
 '@
-    $findOld = $findOld.Replace('__NEW__', $newDir)
+    $findOld = $findOld.Replace('__NEW__', $newDir).Replace("`r`n", "`n")
     $oldDir = (& ssh @sshArgs $sshHost $findOld | Select-Object -Last 1)
     if ($oldDir) { $oldDir = $oldDir.Trim() }
 
@@ -178,7 +178,7 @@ ensure_var TOPUPNET_REFUSE "false"
 ensure_var NETCO_CUTOFF "18:00"
 docker compose -p __PROJECT__ --profile topupnet config --quiet
 '@
-    $prepare = $prepare.Replace('__NEW__', $newDir).Replace('__OLD__', [string]$oldDir).Replace('__PROJECT__', $project)
+    $prepare = $prepare.Replace('__NEW__', $newDir).Replace('__OLD__', [string]$oldDir).Replace('__PROJECT__', $project).Replace("`r`n", "`n")
 
     & ssh @sshArgs $sshHost $prepare
     if ($LASTEXITCODE -ne 0) { throw 'Preparing the release directory failed.' }
@@ -244,7 +244,7 @@ printf '    %-20s HTTP %s\n' "web-root" "$web_code"
 rm -f /tmp/paylink-probe
 exit $status
 '@
-        $verify = $verify.Replace('__PORT__', $remotePort)
+        $verify = $verify.Replace('__PORT__', $remotePort).Replace("`r`n", "`n")
         & ssh @sshArgs $sshHost $verify
         if ($LASTEXITCODE -ne 0) {
             Write-Warning "One or more endpoint checks failed. Inspect: ssh $sshHost 'cd $newDir && docker compose -p $project logs --tail=100'"
@@ -264,7 +264,7 @@ for d in $HOME/paylink-*; do
   esac
 done
 '@
-        $pruneScript = $pruneScript.Replace('__NEW__', $newDir)
+        $pruneScript = $pruneScript.Replace('__NEW__', $newDir).Replace("`r`n", "`n")
         & ssh @sshArgs $sshHost $pruneScript
         if ($LASTEXITCODE -ne 0) { Write-Warning 'Pruning old directories failed; remove them manually.' }
     }
