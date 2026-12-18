@@ -1,0 +1,11 @@
+2026-12-18T10:05:05Z payments=1800 unique_completed=1800
+BEGIN
+1804|1804|1804|0
+Capture|1804
+Funding|454
+Hold|1804
+DO
+COMMIT
+Push|Undelivered|1804
+Sms|Delivered|1804
+Unpublished|0

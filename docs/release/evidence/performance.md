@@ -38,3 +38,21 @@ These runs used the API and mock binaries from 40ae7cc. The fixture now primes s
 | 100/s for one minute | 6,000 | 137.89 ms | 1,093 | 10 s | [k6](sustained-warm.json) · [SQL](sustained-warm.txt) |
 
 No scheduled arrivals were missed and no HTTP errors or database deadlocks were observed in these three repeats. Four additional warm-ups appear in each ledger total. The sustained run averaged 100 accepted payments/s and approximately 86 completions/s over input and drain. All three passed the financial invariant checks. The stress test showed the dispatch backlog growing, without reaching a hard saturation limit in this ramp. Rates beyond 150/s have not been validated.
+
+## Thirty-minute soak
+
+At 09:35:05 UTC on 18 December 2026 the local runner began a 30-minute test of the 40ae7cc API and mock builds with the warmed fixture. The test ran at one payment per second against a separate database and broker. Builds and browser checks shared the host for part of this run. Interpret it as a stability check. It predates the final response-cache and diagnostic changes. An earlier interrupted attempt ended after 34 seconds and contributed no data to this result.
+
+The runner issued a fresh login, inquiry and authorization for each payment. All 5,400 HTTP requests succeeded. Authorization p95 was 87.08 ms with a maximum of 1.18 seconds. No arrivals were dropped. A final generator iteration at the boundary performed no HTTP requests. All 1,800 measured payments had completed by the first drain sample at 10:05:05 UTC. The four separate warm-ups account for the 1,804 unique references, holds and captures in SQL. The integrity checks passed with zero pending holds, duplicate captures, negative buckets, unbalanced journals or deadlocks.
+
+| Interval | Samples | Mean API RSS | Peak API RSS | Peak database sessions | Most payments awaiting completion at a sample |
+|---|---:|---:|---:|---:|---:|
+| First five minutes | 30 | 231.6 MiB | 267.6 MiB | 11 | 0 |
+| Final five minutes | 29 | 201.8 MiB | 206.1 MiB | 4 | 1 |
+| Full measured interval | 177 | 218.3 MiB | 267.6 MiB | 11 | 1 |
+
+Samples were roughly ten seconds apart. API memory and database sessions remained within the predeclared local budgets of 1 GiB and 30 sessions. The broker was available in all samples. No dead letters, late outbox records or late deliveries appeared. Unpublished records peaked at three in the samples. A separate final query after the last delivery found zero.
+
+All 1,804 SMS notifications were delivered. No simulated push devices were registered in this profile, so all 1,804 push outcomes were terminal failures under US-26. The operational view correctly indicated degraded delivery. This run does not demonstrate successful push delivery. The [fault-isolation exercise](../readiness.md#local-recovery-rehearsal) used registered devices.
+
+[k6 summary](soak.json) · [Ledger and channel totals](soak-ledger.txt) · [API and database samples](soak-resources.csv) · [Broker and delivery samples](soak-operations.csv)
