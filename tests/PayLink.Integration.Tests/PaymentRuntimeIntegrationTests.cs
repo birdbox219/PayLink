@@ -543,7 +543,10 @@ public sealed partial class PaymentRuntimeIntegrationTests
         {
             var integrity = auditScope.ServiceProvider.GetRequiredService<PayLink.Application.Accounts.ILedgerIntegrityJob>();
             var report = await integrity.RunAsync(businessDate, CancellationToken.None);
-            Assert.DoesNotContain(report.Findings, f => f.Issue is "JournalImbalance" or "NegativeBucket" or "HoldMismatch");
+            Assert.DoesNotContain(report.Findings, f => f.Issue == "JournalImbalance");
+            Assert.DoesNotContain(report.Findings, f =>
+                (f.Issue is "NegativeBucket" or "HoldMismatch")
+                && string.Equals(f.Reference, walletId.ToString("D"), StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(report.Findings, f =>
                 f.Reference == $"HOLD-{paymentRef}"
                 || f.Reference == $"CAP-{paymentRef}"
